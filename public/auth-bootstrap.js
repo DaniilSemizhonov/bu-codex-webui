@@ -11,7 +11,7 @@ async function loadApp(){
     if(document.querySelector(`link[href="${href}"]`))continue;
     const link=document.createElement('link');link.rel='stylesheet';link.href=href;document.head.append(link);
   }
-  await import('/app.bundle.js');
+  await import(`/app.bundle.js${new URL(import.meta.url).search}`);
 }
 
 async function start(){

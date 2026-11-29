@@ -180,11 +180,8 @@ body{background:var(--app-main);color:var(--app-text)}
 .codex-interface-mark svg{width:100%;height:100%;fill:currentColor;stroke:none}
 .window-codex-mark{width:20px;height:20px;color:var(--app-text-secondary)}
 .assistant-mark{width:24px;height:24px;color:var(--app-text-secondary);display:block;background:none;border-radius:0}
-.empty-codex-mark{width:48px;height:48px;margin-bottom:18px;color:var(--app-text-secondary);display:block}
-.window-codex-mark,.password-codex-mark,.empty-codex-mark{background:url('/assets/bu-wink.png') center / contain no-repeat}
-.empty-codex-mark{width:84px;height:68px;background-image:url('/assets/bu-smile.png')}
-.password-codex-mark{width:72px;height:56px}
-.window-codex-mark svg,.password-codex-mark svg,.empty-codex-mark svg{display:none}
+.empty-codex-mark{display:block;width:96px;height:76px;margin-bottom:18px;object-fit:contain}
+.password-codex-mark{width:72px;height:56px;object-fit:contain}
 .empty-state h1{font-size:22px;font-weight:500;color:var(--app-text)}
 .empty-state p{color:var(--app-text-tertiary)}
 .message-text code{border-color:var(--app-border-default);background:color-mix(in srgb,var(--app-text) 6%,var(--app-main));color:var(--app-text)}
@@ -620,9 +617,10 @@ body.sidebar-hidden .sidebar{box-shadow:none!important}
 body.sidebar-hidden .sidebar>div{opacity:0}
 .sidebar-top{position:relative;gap:8px;padding:8px 8px 0}
 .sidebar-mode-row{height:32px;margin-left:8px;padding-right:1px;display:flex;align-items:center;gap:4px}
-.sidebar-product{min-width:0;max-width:calc(100% - 36px);height:32px;display:flex;align-items:center;gap:4px;margin-left:-8px;padding:0 8px;border-radius:12px;color:var(--app-text);text-align:left}
+.sidebar-product{flex:none;width:max-content;height:32px;display:flex;align-items:center;gap:6px;margin-left:-8px;padding:0 8px;border-radius:12px;color:var(--app-text);text-align:left}
 .sidebar-product:hover{background:var(--app-hover)}
-.sidebar-product strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:"OpenAI Sans",var(--ui);font-size:17px;line-height:24px;font-weight:600;letter-spacing:0}
+.sidebar-brand-logo{flex:none;width:26px;height:26px;object-fit:contain}
+.sidebar-product strong{flex:none;white-space:nowrap;font-family:"OpenAI Sans",var(--ui);font-size:17px;line-height:24px;font-weight:600;letter-spacing:0}
 .sidebar-product .chevron{width:12px;height:12px;min-width:12px}
 .sidebar-product .chevron svg{width:10px;height:10px}
 .sidebar-toolbar-button,.sidebar-help-button{width:32px;height:32px;min-width:32px;display:grid;place-items:center;border-radius:10px;color:var(--app-text-secondary)}

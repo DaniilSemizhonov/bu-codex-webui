@@ -1,4 +1,3 @@
-import { codexInterfaceMark } from './codex-brand.js';
 import { createDomI18n, createI18n } from './i18n.js';
 
 const $=selector=>document.querySelector(selector);
@@ -25,7 +24,6 @@ async function start(){
   if(status.authenticated||(!status.setupRequired&&!status.passwordRequired)){await loadApp();return}
   const gate=$('#passwordGate'),app=$('#app'),input=$('#passwordInput'),confirmInput=$('#passwordConfirmInput'),form=$('#passwordLoginForm'),button=$('#passwordLoginButton'),error=$('#passwordError'),title=$('#passwordTitle');
   let mode=status.setupRequired?'setup':'login';
-  $('#passwordCodexMark').innerHTML=codexInterfaceMark('password-codex-mark');
   const configure=()=>{
     const setup=mode==='setup';
     title.textContent=t(setup?'Set a LAN password':'Log in');

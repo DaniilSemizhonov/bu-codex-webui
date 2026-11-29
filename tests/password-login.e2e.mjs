@@ -39,7 +39,7 @@ await page.screenshot({path:artifact('password-login.png'),fullPage:false,timeou
 const initial=await page.evaluate(()=>({
   gate:!document.querySelector('#passwordGate').hidden,
   app:document.querySelector('#app').getAttribute('aria-hidden'),
-  mark:Boolean(document.querySelector('#passwordGate [data-codex-interface-mark]')),
+  mark:document.querySelector('#passwordGate img[src="/assets/bu-wink.png"]')?.naturalWidth>0,
   input:document.querySelector('#passwordInput').type,
   button:document.querySelector('#passwordLoginButton').textContent.trim(),
   body:document.body.textContent.includes('Authentication required'),

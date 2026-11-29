@@ -14,6 +14,9 @@ const initial=await page.evaluate(()=>{
   const main=document.querySelector('.conversation-shell');
   const sidePanel=document.querySelector('#sidePanel');
   const root=getComputedStyle(document.documentElement);
+  const productName=document.querySelector('#productModeButton strong');
+  const sidebarLogo=document.querySelector('.sidebar-brand-logo');
+  const emptyLogo=document.querySelector('#emptyState img');
   return {
     topbarHeight:topbar?.getBoundingClientRect().height,
     hasBottomPanelButton:Boolean(document.querySelector('#toggleBottomPanel')),
@@ -25,9 +28,10 @@ const initial=await page.evaluate(()=>{
     sidePanelPressed:document.querySelector('#toggleSidePanel')?.getAttribute('aria-pressed'),
     sidePanelWidth:sidePanel?.getBoundingClientRect().width??null,
     sidePanelHidden:sidePanel?.hidden??null,
-    appIconReferences:[...document.querySelectorAll('.window-brand img,.empty-state img,.assistant-mark img')].map(node=>node.getAttribute('src')).filter(Boolean),
-    knotCount:document.querySelectorAll('[data-codex-interface-mark]').length,
-    emptyHasKnot:Boolean(document.querySelector('#emptyState [data-codex-interface-mark]')),
+    sidebarName:productName?.textContent,
+    sidebarNameFits:Boolean(productName&&productName.clientWidth>=productName.scrollWidth),
+    sidebarLogo:sidebarLogo?.naturalWidth>0&&sidebarLogo.getAttribute('src'),
+    emptyLogo:emptyLogo?.naturalWidth>0&&emptyLogo.getAttribute('src'),
     colors:{
       app:root.getPropertyValue('--app-main').trim(),
       sidebar:root.getPropertyValue('--app-sidebar').trim(),
@@ -125,9 +129,10 @@ const valid=pageErrors.length===0
   &&initial.sidePanelPressed==='false'
   &&initial.sidePanelWidth===0
   &&initial.sidePanelHidden===true
-  &&initial.appIconReferences.length===0
-  &&initial.knotCount>=2
-  &&initial.emptyHasKnot
+  &&initial.sidebarName==='Codex'
+  &&initial.sidebarNameFits
+  &&initial.sidebarLogo==='/assets/bu-wink.png'
+  &&initial.emptyLogo==='/assets/bu-smile.png'
   &&initial.colors.app
   &&initial.colors.sidebar
   &&initial.colors.panel

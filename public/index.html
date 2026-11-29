@@ -13,7 +13,7 @@
 <body>
 <section class="password-gate" id="passwordGate" aria-label="Codex WebUI login" hidden>
   <form class="password-login" id="passwordLoginForm">
-    <span id="passwordCodexMark"></span>
+    <img class="password-codex-mark" src="/assets/bu-wink.png" alt="БУ" width="72" height="56">
     <h1 id="passwordTitle">Log in</h1>
     <label class="sr-only" for="passwordInput">Password</label>
     <input id="passwordInput" type="password" placeholder="Password" autocomplete="current-password" required>
@@ -25,7 +25,7 @@
 </section>
 <div id="app" class="app-shell">
   <header class="topbar">
-    <div class="window-brand"><span id="windowCodexMark"></span><strong>Codex</strong></div>
+    <div class="window-brand" aria-hidden="true"></div>
     <div class="thread-heading"><span id="threadTitle">New task</span><span id="threadPath"></span></div>
     <div class="top-actions">
       <button class="icon-button" id="toggleSidebar" title="Toggle sidebar" aria-controls="sidebar" aria-expanded="true" aria-pressed="true"><span class="icon-slot" data-icon="panelLeft"></span></button>
@@ -38,7 +38,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-top">
       <div class="sidebar-mode-row">
-        <button class="sidebar-product" id="productModeButton" type="button" aria-label="Switch mode, current mode: Codex"><strong>Codex</strong><span class="icon-slot chevron" data-icon="chevronDown"></span></button>
+        <button class="sidebar-product" id="productModeButton" type="button" aria-label="Switch mode, current mode: Codex"><img class="sidebar-brand-logo" src="/assets/bu-wink.png" alt="" width="26" height="26"><strong>Codex</strong><span class="icon-slot chevron" data-icon="chevronDown"></span></button>
         <button class="sidebar-toolbar-button" id="sidebarSearchButton" type="button" title="Search" aria-label="Search chats" aria-expanded="false" aria-controls="sidebarSearchPanel"><span class="icon-slot" data-icon="search"></span></button>
       </div>
       <div class="sidebar-search-panel" id="sidebarSearchPanel" hidden>
@@ -83,7 +83,7 @@
   <main class="conversation-shell">
     <section class="conversation" id="conversation">
       <div class="empty-state" id="emptyState">
-        <span id="emptyCodexMark"></span>
+        <img class="empty-codex-mark" src="/assets/bu-smile.png" alt="БУ" width="96" height="76">
         <h1>What can I help?</h1>
       </div>
     </section>

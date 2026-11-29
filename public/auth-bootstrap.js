@@ -1,4 +1,4 @@
-import { createDomI18n, createI18n } from './i18n.js?v=project-folders-ru';
+import { createDomI18n, createI18n } from './i18n.js?v=sidebar-chats';
 
 const $=selector=>document.querySelector(selector);
 const i18n=globalThis.__codexWebuiI18n||createI18n();

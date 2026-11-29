@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#181818">
 <title>БУ · Codex WebUI</title>
 <link rel="icon" href="/assets/bu-wink.png" type="image/png">
-<link rel="stylesheet" href="/style.css?v=mobile-drawer">
-<script src="/auth-bootstrap.js?v=mobile-drawer" type="module"></script>
+<link rel="stylesheet" href="/style.css?v=iphone-projects">
+<script src="/auth-bootstrap.js?v=iphone-projects" type="module"></script>
 </head>
 <body>
 <section class="password-gate" id="passwordGate" aria-label="Codex WebUI login" hidden>
@@ -26,9 +26,9 @@
 <div id="app" class="app-shell">
   <header class="topbar">
     <div class="window-brand" aria-hidden="true"></div>
+    <button class="icon-button" id="toggleSidebar" title="Toggle sidebar" aria-controls="sidebar" aria-expanded="true" aria-pressed="true"><span class="icon-slot" data-icon="panelLeft"></span><span class="projects-toggle-label">Projects</span></button>
     <div class="thread-heading"><span id="threadTitle">New task</span><span id="threadPath"></span></div>
     <div class="top-actions">
-      <button class="icon-button" id="toggleSidebar" title="Toggle sidebar" aria-controls="sidebar" aria-expanded="true" aria-pressed="true"><span class="icon-slot" data-icon="panelLeft"></span></button>
       <button class="icon-button" id="toggleBottomPanel" title="Toggle terminal panel" aria-controls="bottomPanel" aria-expanded="false" aria-pressed="false"><span class="icon-slot" data-icon="panelBottom"></span></button>
       <button class="icon-button" id="toggleSummaryPanel" title="Toggle summary" aria-controls="summaryPanel" aria-expanded="false" aria-pressed="false"><span class="icon-slot" data-icon="info"></span></button>
       <button class="icon-button" id="toggleSidePanel" title="Toggle side panel" aria-controls="sidePanel" aria-expanded="false" aria-pressed="false"><span class="icon-slot" data-icon="panelRight"></span></button>

@@ -9,6 +9,8 @@ const context=await browser.newContext({
   isMobile:true,
   hasTouch:true,
 });
+// An ordinary iPhone Safari tab can lack the Notifications API.
+await context.addInitScript(()=>{delete window.Notification});
 const page=await context.newPage();
 await page.goto(process.env.CODEX_WEBUI_TEST_URL||'http://127.0.0.1:8899',{waitUntil:'networkidle'});
 const before=await page.evaluate(()=>({
@@ -19,6 +21,7 @@ const before=await page.evaluate(()=>({
   sidebarPosition:getComputedStyle(document.querySelector('#sidebar')).position,
   sidebarShadow:getComputedStyle(document.querySelector('#sidebar')).boxShadow,
 }));
+await page.locator('#toggleSidebar .projects-toggle-label').waitFor({state:'visible'});
 await page.click('#toggleSidebar');
 await page.waitForFunction(()=>Math.abs(document.querySelector('#sidebar').getBoundingClientRect().x)<.5);
 const after=await page.evaluate(()=>{const sidebar=document.querySelector('#sidebar'),rect=sidebar.getBoundingClientRect();return{

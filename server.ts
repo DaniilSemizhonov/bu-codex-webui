@@ -1,3 +1,4 @@
+import { ThreadEvents, eventThread } from "./thread-events.js";
 import { createReadStream, existsSync, readFileSync } from "node:fs";
 import { join, relative, resolve, extname } from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -63,6 +64,7 @@ const uploadRoot = resolve(process.env.CODEX_WEBUI_UPLOAD_DIR || tmpdir());
 const imageRoots = [...new Set([...browseRoots, uploadRoot, resolve(tmpdir()), resolve("/tmp")])];
 const fileRoots = [...new Set([...imageRoots, defaultCwd])];
 const reviewRoots = [resolve(configuredReviewRoot || defaultCwd)];
+const threadEvents = new ThreadEvents();
 const clients = new Set<WebSocket>();
 const sseClients = new Set<ServerResponse>();
 const terminalSessions = new Map<WebSocket, ReturnType<typeof createTerminalSession>>();
@@ -114,6 +116,7 @@ function startCodex() {
     connected = false;
     accountLoader.invalidate();
     reviewDiffs.clear();
+    threadEvents.pending.clear();
     broadcast({ type: "bridge/status", status: "disconnected", code, signal });
     for (const item of pending.values()) item.reject(new Error("Codex app-server exited"));
     pending.clear();
@@ -184,7 +187,13 @@ function handleCodex(message: any) {
     }
   }
   if (message.id !== undefined && message.method) {
-    broadcast({ type: "codex/request", payload: message });
+    const threadId = message.params?.threadId;
+    if (!threadId || !["item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval"].includes(message.method)) {
+      sendRaw({id: message.id, error: {code: -32601, message: "Unsupported request"}});
+      return;
+    }
+    threadEvents.pending.set(message.id, message);
+    broadcast(threadEvents.approvals(threadId), threadId);
     return;
   }
   if (message.method) {
@@ -195,7 +204,17 @@ function handleCodex(message: any) {
       recordFileChangeDiff({ ...message.params, changes: message.params.item.changes });
     }
     if (message.method === "turn/completed") notifyNtfyTurnCompleted(message.params || {});
-    broadcast({ type: "codex/notification", payload: message });
+    const params = message.params || {};
+    if (message.method === "serverRequest/resolved" || message.method === "turn/completed") {
+      for (const [id, req] of threadEvents.pending) {
+        if (req.params.threadId !== params.threadId) continue;
+        if (message.method === "serverRequest/resolved" ? id === params.requestId : req.params.turnId === params.turn?.id) {
+          threadEvents.pending.delete(id);
+          broadcast(threadEvents.approvals(params.threadId), params.threadId);
+        }
+      }
+    }
+    broadcast({ type: "codex/notification", payload: message }, eventThread(message.method, params));
   }
 }
 
@@ -255,10 +274,10 @@ async function readLiveThread(threadId: unknown) {
   return liveSessions.read(safePath);
 }
 
-function broadcast(data: any) {
+function broadcast(data: any, threadId: string | null = null) {
   const text = JSON.stringify(data);
-  for (const client of clients) if (client.readyState === WebSocket.OPEN) client.send(text);
-  for (const client of sseClients) if (!client.writableEnded) client.write(`data: ${text}\n\n`);
+  for (const client of clients) if (threadEvents.accepts(client, threadId) && client.readyState === WebSocket.OPEN) client.send(text);
+  for (const client of sseClients) if (threadEvents.accepts(client, threadId) && !client.writableEnded) client.write(`data: ${text}\n\n`);
 }
 
 async function dispatchBrowserMessage(message: any) {
@@ -277,14 +296,10 @@ async function dispatchBrowserMessage(message: any) {
       return rpcErrorPayload(id, error);
     }
   }
-  if (message?.type === "codex/response") {
-    if (!Number.isSafeInteger(message.requestId)) throw new Error("Invalid Codex request id");
-    sendRaw({ id: message.requestId, result: message.result });
-    return { type: "ack" };
-  }
-  if (message?.type === "codex/error") {
-    if (!Number.isSafeInteger(message.requestId)) throw new Error("Invalid Codex request id");
-    sendRaw({ id: message.requestId, error: message.error });
+  if (message?.type === "codex/response" || message?.type === "codex/error") {
+    const payload = message.type === "codex/error" ? {error: message.error} : {result: message.result};
+    threadEvents.answer(message.requestId, message.threadId, payload, sendRaw);
+    broadcast(threadEvents.approvals(message.threadId), message.threadId);
     return { type: "ack" };
   }
   if (message?.type === "ping") return { type: "pong" };
@@ -292,6 +307,12 @@ async function dispatchBrowserMessage(message: any) {
 }
 
 async function handleClient(client: WebSocket, message: any) {
+  if (message?.type === "thread/subscribe") {
+    const threadId = typeof message.threadId === "string" ? message.threadId : "";
+    threadEvents.subscriptions.set(client, threadId);
+    client.send(JSON.stringify(threadEvents.approvals(threadId)));
+    return;
+  }
   try { client.send(JSON.stringify(await dispatchBrowserMessage(message))); }
   catch (error) { client.send(JSON.stringify(rpcErrorPayload(message?.id, error))); }
 }
@@ -491,7 +512,10 @@ const server = createServer(async (req, res) => {
     });
     res.flushHeaders?.();
     res.write("retry: 1000\n\n");
+    const threadId = url.searchParams.get("threadId") || "";
+    threadEvents.subscriptions.set(res, threadId);
     sseClients.add(res);
+    res.write(`data: ${JSON.stringify(threadEvents.approvals(threadId))}\n\n`);
     res.write(`data: ${JSON.stringify({ type: "bridge/status", status: connected ? "connected" : "connecting" })}\n\n`);
     req.on("close", () => sseClients.delete(res));
     return;
@@ -506,7 +530,7 @@ const server = createServer(async (req, res) => {
       const payload = await readJsonBody(req);
       const message = url.pathname === "/api/rpc"
         ? { type: "rpc", id: payload.id, method: payload.method, params: payload.params || {} }
-        : { type: payload.error ? "codex/error" : "codex/response", requestId: payload.requestId, result: payload.result, error: payload.error };
+        : { type: payload.error ? "codex/error" : "codex/response", requestId: payload.requestId, threadId: payload.threadId, result: payload.result, error: payload.error };
       const reply = await dispatchBrowserMessage(message);
       res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
       res.end(JSON.stringify(reply));

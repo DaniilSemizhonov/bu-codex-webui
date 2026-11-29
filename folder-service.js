@@ -1,4 +1,4 @@
-import { readdirSync, realpathSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, sep } from "node:path";
 
@@ -33,6 +33,21 @@ export function listFolders(input, allowedRoots = [resolve(input)]) {
 
 export function defaultBrowseRoots(home = homedir()) {
   return [resolve(home)];
+}
+
+export function createProjectFolder(input, name, allowedRoots, home = homedir()) {
+  if (typeof input !== "string" || !input.trim()) throw new Error("Directory not found");
+  const folderName = typeof name === "string" ? name.trim() : "";
+  if (!folderName || folderName.startsWith(".") || /[\\/\x00-\x1f\x7f]/.test(folderName) || Buffer.byteLength(folderName) > 255) {
+    throw new Error("Enter a valid folder name");
+  }
+
+  const parent = resolveBrowsePath(input, allowedRoots, home);
+  if (!isDirectory(parent)) throw new Error("Directory not found");
+  const canonicalParent = realpathSync(parent);
+  if (!allowedRoots.some(root => inside(canonicalParent, realpathSync(root)))) throw new Error("outside allowed roots");
+  mkdirSync(resolve(canonicalParent, folderName));
+  return { path: resolve(parent, folderName) };
 }
 
 export function isDirectory(path) {

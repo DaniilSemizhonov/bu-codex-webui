@@ -8,6 +8,8 @@ describe("WebUI i18n", () => {
     expect(resolveLocale("en", ["zh-CN"])).toBe("en");
     expect(resolveLocale("system", ["zh-Hans-CN", "en"])).toBe("zh-CN");
     expect(resolveLocale("system", ["en-US"])).toBe("en");
+    expect(resolveLocale("ru", ["en-US"])).toBe("ru");
+    expect(resolveLocale("system", ["fr-FR", "ru-RU", "en-US"])).toBe("ru");
   });
 
   test("persists a supported preference and notifies subscribers", () => {
@@ -35,6 +37,9 @@ describe("WebUI i18n", () => {
     expect(translate("Choose project folder", "zh-CN")).toBe("选择项目文件夹");
     expect(translate("No side tasks", "zh-CN")).toBe("没有子任务");
     expect(translate("This task is currently running in another Codex app or CLI. Close it there, then try again.", "zh-CN")).toContain("另一个 Codex 应用或 CLI");
+    expect(translate("New folder", "ru")).toBe("Новая папка");
+    expect(translate("What can I help with in Мой проект?", "ru")).toBe("Чем помочь в проекте «Мой проект»?");
+    expect(translate("Could not upload {filename}", "ru", { filename: "файл.pdf" })).toBe("Не удалось загрузить файл.pdf");
   });
 
   test("translates dynamic interface text without changing conversation content", async () => {

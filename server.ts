@@ -4,7 +4,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { networkInterfaces, tmpdir } from "node:os";
 import { WebSocketServer, WebSocket } from "ws";
-import { defaultBrowseRoots, isDirectory, listFolders, resolveBrowsePath } from "./folder-service.js";
+import { createProjectFolder, defaultBrowseRoots, isDirectory, listFolders, resolveBrowsePath } from "./folder-service.js";
 import { applyReviewPatch } from "./review-service.js";
 import { ReviewDiffStore, parseReviewPatchRequest } from "./review-state.js";
 import { unifiedDiffFromFileChanges } from "./public/codex-surfaces.js";
@@ -665,6 +665,25 @@ const server = createServer(async (req, res) => {
     return;
   }
   if (url.pathname === "/api/folders") {
+    if (req.method === "POST") {
+      try {
+        const body = await readJsonBody(req, 8_192);
+        const folder = createProjectFolder(body?.path, body?.name, browseRoots, homeDir);
+        res.writeHead(201, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+        res.end(JSON.stringify(folder));
+      } catch (error) {
+        const code = error && typeof error === "object" && "code" in error ? error.code : null;
+        if (code === "EEXIST") sendAuthError(res, 409, "A file or folder with that name already exists");
+        else if (code === "EACCES" || code === "EPERM") sendAuthError(res, 403, "Permission denied");
+        else if (code) sendAuthError(res, 400, "Could not create folder");
+        else sendAuthError(res, 400, error instanceof Error ? error.message : "Could not create folder");
+      }
+      return;
+    }
+    if (req.method !== "GET") {
+      sendAuthError(res, 405, "Method not allowed", { allow: "GET, POST" });
+      return;
+    }
     try {
       const path = resolveBrowsePath(url.searchParams.get("path") || "~", browseRoots, homeDir);
       if (!isDirectory(path)) throw new Error("Directory not found");

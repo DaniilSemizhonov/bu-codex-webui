@@ -210,11 +210,126 @@ function openPermissionMenu(){closeModelMenu();syncPermissionControl();$('#permi
 function closePermissionMenu(){const menu=$('#permissionMenu');menu.hidden=true;$('#modeButton').setAttribute('aria-expanded','false')}
 function togglePermissionMenu(){if($('#permissionMenu').hidden)openPermissionMenu();else closePermissionMenu()}
 function choosePermissionMode(mode){closePermissionMenu();if(mode==='full-access'&&state.permissionMode!=='full-access'){pendingFullAccessAction='select';const dialog=$('#fullAccessDialog');if(!dialog.open)dialog.showModal();return}setPermissionMode(mode)}
-async function loadFolders(path=folderBrowse.path){const list=$('#folderList');list.innerHTML='<div class="list-state">Loading folders…</div>';try{const response=await fetch(`/api/folders?path=${encodeURIComponent(path)}`),data=await response.json();if(!response.ok)throw new Error(data.error||'Cannot browse folder');folderBrowse={path:data.path,parent:data.parent,selected:data.path};$('#folderPathInput').value=data.path;$('#folderSelection').textContent=data.path;$('#folderConfirm').disabled=false;$('#folderUp').disabled=!data.parent;list.innerHTML='';for(const folder of data.folders){const b=document.createElement('button');b.type='button';b.className='folder-item';b.innerHTML=`${icons.file}<span>${escapeHtml(folder.name)}</span>`;b.ondblclick=()=>loadFolders(folder.path);b.onclick=()=>{folderBrowse.selected=folder.path;$('#folderSelection').textContent=folder.path;$('#folderConfirm').disabled=false;list.querySelectorAll('.folder-item').forEach(x=>x.classList.remove('selected'));b.classList.add('selected')};list.append(b)}if(!data.folders.length)list.innerHTML='<div class="list-state">No subfolders</div>'}catch(e){list.innerHTML=`<div class="list-state">${escapeHtml(e.message)}</div>`}}
-function openFolderPicker(){const dialog=$('#folderDialog');folderBrowse.selected=null;dialog.showModal();loadFolders(state.projectless?(state.config.defaultCwd||'~/projects'):($('#projectPath').textContent||'~/projects'));$('#projectlessOption').classList.toggle('selected',state.projectless)}
+let folderRequest=0;
+let creatingFolder=false;
+
+function setFolderCreationOpen(open){
+  $('#folderCreateFields').hidden=!open;
+  $('#folderNew').setAttribute('aria-expanded',String(open));
+  $('#folderCreateError').hidden=true;
+  if(open)$('#folderName').focus();
+  else $('#folderName').value='';
+}
+
+async function fetchFolders(path){
+  const response=await fetch(`/api/folders?path=${encodeURIComponent(path)}`,{cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Cannot browse folder');
+  return data;
+}
+
+async function loadFolders(path,{fallback=false}={}){
+  if(creatingFolder)return;
+  const request=++folderRequest,list=$('#folderList');
+  folderBrowse={path:null,parent:null,selected:null};
+  setFolderCreationOpen(false);
+  $('#folderSelection').textContent=t('No folder selected');
+  $('#folderConfirm').disabled=true;
+  $('#folderNew').disabled=true;
+  $('#folderUp').disabled=true;
+  list.innerHTML='<div class="list-state">Loading folders…</div>';
+  try{
+    let data;
+    try{data=await fetchFolders(path)}
+    catch(error){
+      if(!fallback)throw error;
+      const defaultPath=state.config.defaultCwd||'~';
+      try{data=await fetchFolders(path===defaultPath?'~':defaultPath)}
+      catch{data=await fetchFolders('~')}
+    }
+    if(request!==folderRequest)return;
+    folderBrowse={path:data.path,parent:data.parent,selected:data.path};
+    $('#folderPathInput').value=data.path;
+    $('#folderSelection').textContent=data.path;
+    $('#folderConfirm').disabled=false;
+    $('#folderNew').disabled=false;
+    $('#folderUp').disabled=!data.parent;
+    list.replaceChildren();
+    for(const folder of data.folders){
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='folder-item';
+      button.innerHTML=`${icons.file}<span>${escapeHtml(folder.name)}</span>`;
+      button.ondblclick=()=>loadFolders(folder.path);
+      button.onclick=()=>{
+        if(creatingFolder)return;
+        folderBrowse.selected=folder.path;
+        $('#folderSelection').textContent=folder.path;
+        list.querySelector('.folder-item.selected')?.classList.remove('selected');
+        button.classList.add('selected');
+      };
+      list.append(button);
+    }
+    if(!data.folders.length)list.innerHTML='<div class="list-state">No subfolders</div>';
+  }catch(error){
+    if(request!==folderRequest)return;
+    list.innerHTML=`<div class="list-state">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function createFolderFromPicker(){
+  if(creatingFolder||!folderBrowse.path)return;
+  const input=$('#folderName'),name=input.value.trim(),error=$('#folderCreateError');
+  if(!name){
+    error.textContent='Enter a valid folder name';
+    error.hidden=false;
+    input.focus();
+    return;
+  }
+  const request=folderRequest;
+  const controls=['#folderName','#folderCreate','#folderConfirm','#folderGo','#folderNew','#folderUp','#projectlessOption'].map($);
+  const disabled=controls.map(control=>control.disabled);
+  controls.forEach(control=>{control.disabled=true});
+  error.hidden=true;
+  creatingFolder=true;
+  let createdPath;
+  try{
+    const response=await fetch('/api/folders',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({path:folderBrowse.path,name}),
+    });
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||'Could not create folder');
+    createdPath=result.path;
+  }catch(reason){
+    if(request===folderRequest){
+      error.textContent=reason.message;
+      error.hidden=false;
+    }
+  }finally{
+    creatingFolder=false;
+    controls.forEach((control,index)=>{control.disabled=disabled[index]});
+  }
+  if(request!==folderRequest){
+    if($('#folderDialog').open)loadFolders($('#folderPathInput').value,{fallback:true});
+    return;
+  }
+  if(createdPath)await loadFolders(createdPath);
+  else input.focus();
+}
+
+function openFolderPicker(){
+  const dialog=$('#folderDialog');
+  if(dialog.open)return;
+  dialog.showModal();
+  const path=state.projectless?state.config.defaultCwd:$('#projectPath').textContent;
+  loadFolders(path||state.config.defaultCwd||'~',{fallback:true});
+  $('#projectlessOption').classList.toggle('selected',state.projectless);
+}
 async function syncWorkspaceContext(path){const requestId=workspaceContextRequestGate.next();try{const response=await fetch(`/api/workspace/context?cwd=${encodeURIComponent(path)}`,{cache:'no-store'}),context=await response.json();if(!response.ok)throw new Error(context.error||'Workspace context unavailable');if(!workspaceContextRequestGate.isCurrent(requestId)||state.projectless)return;state.workspaceContext=context;if(!state.active)showEmpty()}catch{if(workspaceContextRequestGate.isCurrent(requestId)&&!state.projectless){state.workspaceContext={cwd:path,project:path.split('/').filter(Boolean).at(-1)||path,environment:'Local',branch:'No branch'};if(!state.active)showEmpty()}}}
 function syncProjectControl(){const button=$('#composerProjectButton'),label=$('#composerProjectLabel');button.hidden=Boolean(state.active);label.textContent=state.projectless?'Tasks':($('#projectName').textContent||'Project')}
-function refreshComposerPlaceholder(){const followUpType=state.active?(state.active.source==='cloud'?'cloud':'local'):undefined;$('#prompt').placeholder=resolveComposerPlaceholder({followUpType,composerMode:state.composerMode,cloudStartingState:state.cloudStartingState,isBackgroundSubagentsPanelVisible:state.backgroundAgentsVisible,isGoalModeActive:state.goalMode,isPlanModeActive:state.planMode,placeholderText:state.placeholderText,isHome:!state.active})}
+function refreshComposerPlaceholder(){const followUpType=state.active?(state.active.source==='cloud'?'cloud':'local'):undefined;$('#prompt').placeholder=t(resolveComposerPlaceholder({followUpType,composerMode:state.composerMode,cloudStartingState:state.cloudStartingState,isBackgroundSubagentsPanelVisible:state.backgroundAgentsVisible,isGoalModeActive:state.goalMode,isPlanModeActive:state.planMode,placeholderText:state.placeholderText,isHome:!state.active}))}
 function setWorkspace(path){const name=path.split('/').filter(Boolean).at(-1)||path,resolved=path.replace(/^~/,state.config.home);workspaceContextRequestGate.next();state.projectless=false;state.workspaceContext={cwd:resolved,project:name,environment:'Local',branch:null};$('#projectPath').textContent=shortPath(path);$('#projectName').textContent=name;localStorage.setItem('codex-webui-project',path);syncProjectControl();if(!state.active)showEmpty();if(!$('#summaryPanel').hidden)syncSummaryPanel();syncWorkspaceContext(resolved);if(state.connected)loadPermissionProfiles()}
 function setProjectless(){workspaceContextRequestGate.next();state.projectless=true;state.workspaceContext=null;$('#projectPath').textContent='~';$('#projectName').textContent=t('Tasks');localStorage.setItem('codex-webui-project','~');syncProjectControl();if(!state.active){$('#threadPath').textContent='';showEmpty()}if(!$('#summaryPanel').hidden)syncSummaryPanel();if(state.connected)loadPermissionProfiles()}
 function resetReviewState(){state.turnDiffs.clear();state.activeReview=null;reviewPatchState='undo';$('#reviewTab').hidden=true;if(!$('#reviewPanelContent').hidden)setSidePanelView('launcher','New tab');renderChanges()}
@@ -670,11 +785,17 @@ function setSidebarHelpOpen(open){$('#sidebarHelpMenu').hidden=!open;$('#sidebar
 
 $('#newTab').onclick=()=>setSidePanelView('launcher','New tab');$('#reviewTab').onclick=()=>openReviewPanel(state.activeReview);$('#utilityTab').onclick=()=>setSidePanelView($('#utilityTab').dataset.sidePanelTab,$('#utilityTab').textContent);$('#openSidePanelTab').onclick=()=>setSidePanelView('launcher','New tab');for(const action of document.querySelectorAll('[data-side-panel-action]'))action.onclick=()=>action.dataset.sidePanelAction==='review'?openReviewPanel():openUtilityPanel(action.dataset.sidePanelAction);$('#browserAddressForm').onsubmit=event=>{event.preventDefault();navigateBrowser($('#browserUrl').value)};$('#browserBack').onclick=()=>moveBrowserHistory(-1);$('#browserForward').onclick=()=>moveBrowserHistory(1);$('#browserRefresh').onclick=()=>browserState.index>=0&&navigateBrowser(browserState.history[browserState.index],{push:false});$('#bottomPanelTab').onclick=()=>setBottomPanelView();for(const action of document.querySelectorAll('[data-bottom-panel-action]'))action.onclick=()=>setBottomPanelView(action.dataset.bottomPanelAction);$('#reviewMode').onclick=()=>{reviewPreferences.mode=reviewPreferences.mode==='unified'?'split':'unified';saveReviewPreferences();renderChanges()};$('#reviewWrap').onclick=()=>{reviewPreferences.wrap=!reviewPreferences.wrap;saveReviewPreferences();renderChanges()};$('#reviewExpand').onclick=()=>{reviewPreferences.expanded=!reviewPreferences.expanded;saveReviewPreferences();renderChanges()};$('#reviewPatch').onclick=applyActiveReviewPatch;$('#composer').addEventListener('submit',submitPrompt);$('#prompt').addEventListener('input',handlePromptInput);$('#prompt').addEventListener('keydown',handlePromptKeydown);$('#threadSearch').addEventListener('input',renderThreads);$('#modelButton').addEventListener('click',toggleModelMenu);$('#modeButton').onclick=togglePermissionMenu;$('#confirmFullAccess').onclick=()=>{const action=pendingFullAccessAction;$('#fullAccessDialog').close();if(action==='enable')setPermissionVisibility('fullAccess',true);else setPermissionMode('full-access');pendingFullAccessAction='select'};$('#fullAccessDialog').addEventListener('close',()=>{pendingFullAccessAction='select';syncPermissionSettings()});bindComposerFiles();document.querySelector('[data-composer-control="dictation"]').onclick=()=>toast('Dictation requires the native desktop audio bridge.');$('#newTask').onclick=startNewTask;$('#projectButton').onclick=openFolderPicker;$('#composerProjectButton').onclick=openFolderPicker;$('#projectlessOption').onclick=useProjectless;$('#accountButton').onclick=e=>{e.stopPropagation();if(state.account?.type==='chatgpt')toggleAccountMenu();else openSettings('general')};$('#folderGo').onclick=()=>loadFolders($('#folderPathInput').value);$('#folderPathInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();loadFolders(e.currentTarget.value)}};$('#folderUp').onclick=()=>folderBrowse.parent&&loadFolders(folderBrowse.parent);$('#folderConfirm').onclick=useSelectedFolder;$('#toggleSummaryPanel').onclick=()=>setSummaryPanelOpen($('#summaryPanel').hidden);$('#closeImageViewer').onclick=closeImageViewer;$('#imageViewerImage').onload=()=>{$('#imageViewerImage').hidden=false;$('#imageViewerError').hidden=true};$('#imageViewerImage').onerror=()=>{$('#imageViewerImage').hidden=true;$('#imageViewerError').hidden=false};$('#imageViewer').addEventListener('click',event=>{if(event.target===event.currentTarget)closeImageViewer()});$('#imageViewer').addEventListener('close',()=>{const image=$('#imageViewerImage');image.removeAttribute('src');if(imageViewerReturnFocus?.isConnected)imageViewerReturnFocus.focus();imageViewerReturnFocus=null});function mobileSidebarEnabled(){return document.documentElement.classList.contains('mobile-device')||innerWidth<720}
 $('#productModeButton').onclick=()=>toast('Codex mode');$('#sidebarSearchButton').onclick=event=>{event.stopPropagation();setSidebarSearchOpen($('#sidebarSearchPanel').hidden)};$('#sidebarSearchClose').onclick=()=>setSidebarSearchOpen(false);$('#sidebarHelpButton').onclick=event=>{event.stopPropagation();setSidebarHelpOpen($('#sidebarHelpMenu').hidden)};$('#sidebarHelpSettings').onclick=()=>{setSidebarHelpOpen(false);openSettings('general-settings')};$('#sidebarHelpShortcuts').onclick=()=>{setSidebarHelpOpen(false);openSettings('keyboard-shortcuts')};$('#accountSettings').onclick=()=>openSettings('general-settings');$('#accountProfile').onclick=()=>openSettings('profile');$('#accountUsage').onclick=()=>openSettings('profile');$('#accountShortcuts').onclick=()=>openSettings('keyboard-shortcuts');for(const button of document.querySelectorAll('[data-settings-page]'))button.onclick=()=>setSettingsPage(button.dataset.settingsPage);$('#settingsAutoReviewToggle').onchange=event=>setPermissionVisibility('autoReview',event.currentTarget.checked);$('#settingsTaskNotifyToggle').onchange=event=>setTaskNotifyEnabled(event.currentTarget.checked);$('#settingsFullAccessToggle').onchange=event=>{if(!event.currentTarget.checked){setPermissionVisibility('fullAccess',false);return}event.currentTarget.checked=false;pendingFullAccessAction='enable';const dialog=$('#fullAccessDialog');if(!dialog.open)dialog.showModal()};$('#accountLogout').onclick=async()=>{if(!confirm('Log out?'))return;try{await rpc('account/logout');toggleAccountMenu(false);await loadAccount(true)}catch(error){toast(error.message)}};$('#settingsDialog').addEventListener('cancel',event=>{event.preventDefault();closeSettings()});
+$('#folderNew').onclick=()=>setFolderCreationOpen($('#folderCreateFields').hidden);
+$('#folderCreate').onclick=createFolderFromPicker;
+$('#folderName').onkeydown=event=>{
+  if(event.key==='Enter'){event.preventDefault();createFolderFromPicker()}
+};
+$('#folderDialog').addEventListener('close',()=>{folderRequest++;setFolderCreationOpen(false)});
 $('#languageSelect').value=i18n.preference;
 $('#languageSelect').onchange=event=>i18n.setPreference(event.currentTarget.value);
 function refreshLocalizedRuntime(){
   $('#languageSelect').value=i18n.preference;
-  if(!state.active)$('#threadTitle').textContent=t('New task');
+  if(!state.active){$('#threadTitle').textContent=t('New task');showEmpty()}
   if(!folderBrowse.selected)$('#folderSelection').textContent=t('No folder selected');
   if(state.account)renderAccount(state.account);else for(const id of ['accountName','accountMenuName','settingsAccountName'])$(`#${id}`).textContent=t('Settings');
   syncPermissionControl();syncModelLabel();refreshComposerPlaceholder();renderContextUsage();renderChanges();

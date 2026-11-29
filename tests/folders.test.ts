@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listFolders, resolveBrowsePath } from "../folder-service.js";
+import { createProjectFolder, listFolders, resolveBrowsePath } from "../folder-service.js";
 
 describe("folder browser", () => {
   test("lists only visible directories in stable order", () => {
@@ -34,5 +34,28 @@ describe("folder browser", () => {
     symlinkSync(outside, link);
     expect(() => resolveBrowsePath(link, [root], root)).toThrow("outside allowed roots");
     expect(() => listFolders(link, [root])).toThrow("outside allowed roots");
+  });
+
+  test("creates a visible project directory and rejects duplicate names and escaping paths", () => {
+    const root = mkdtempSync(join(tmpdir(), "codex-webui-create-folder-"));
+    const outside = mkdtempSync(join(tmpdir(), "codex-webui-create-outside-"));
+    try {
+      const parent = join(root, "projects");
+      mkdirSync(parent);
+      const name = "Мой проект";
+      expect(createProjectFolder("~/projects", name, [root], root).path).toBe(join(parent, name));
+      expect(listFolders(parent, [root]).folders.map(folder => folder.name)).toEqual([name]);
+      expect(() => createProjectFolder(parent, name, [root])).toThrow("EEXIST");
+      for (const invalid of ["", "..", "../other", "a/b", "a\\b", ".hidden"]) {
+        expect(() => createProjectFolder(parent, invalid, [root])).toThrow("Enter a valid folder name");
+      }
+      expect(() => createProjectFolder(outside, "escape", [root])).toThrow("outside allowed roots");
+      const link = join(root, "link");
+      symlinkSync(outside, link);
+      expect(() => createProjectFolder(link, "escape", [root])).toThrow("outside allowed roots");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

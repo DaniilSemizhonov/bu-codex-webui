@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#181818">
 <title>БУ · Codex WebUI</title>
 <link rel="icon" href="/assets/bu-wink.png" type="image/png">
-<link rel="stylesheet" href="/style.css?v=bu-branding-2">
-<script src="/auth-bootstrap.js?v=bu-branding-2" type="module"></script>
+<link rel="stylesheet" href="/style.css?v=project-folders-ru">
+<script src="/auth-bootstrap.js?v=project-folders-ru" type="module"></script>
 </head>
 <body>
 <section class="password-gate" id="passwordGate" aria-label="Codex WebUI login" hidden>
@@ -233,7 +233,15 @@
   <form method="dialog" class="folder-card">
     <div class="folder-head"><div><strong>Project</strong><span>Choose where new tasks should work.</span></div><button class="icon-button" value="cancel" aria-label="Close"><span class="icon-slot" data-icon="x"></span></button></div>
     <button type="button" class="projectless-option" id="projectlessOption"><span class="icon-slot" data-icon="messageSquare"></span><span><strong>None</strong><small>Don't work in a project</small></span><span class="projectless-check icon-slot" data-icon="check"></span></button>
-    <div class="folder-path-row"><button type="button" class="icon-button" id="folderUp" title="Parent folder"><span class="icon-slot" data-icon="arrowUp"></span></button><input id="folderPathInput" spellcheck="false" autocomplete="off"><button type="button" class="folder-go" id="folderGo">Go</button></div>
+    <div class="folder-path-row"><button type="button" class="icon-button" id="folderUp" title="Parent folder"><span class="icon-slot" data-icon="arrowUp"></span></button><input id="folderPathInput" aria-label="Folder path" spellcheck="false" autocomplete="off"><button type="button" class="folder-go" id="folderGo">Go</button></div>
+    <div class="folder-path-row">
+      <button type="button" class="folder-cancel" id="folderNew" disabled>New folder</button>
+      <div class="folder-create-fields" id="folderCreateFields" hidden>
+        <input id="folderName" placeholder="Folder name" aria-label="Folder name" autocomplete="off" spellcheck="false">
+        <button type="button" class="folder-go" id="folderCreate">Create</button>
+      </div>
+    </div>
+    <p class="folder-create-error" id="folderCreateError" role="alert" hidden></p>
     <div class="folder-list" id="folderList"><div class="list-state">Loading folders…</div></div>
     <div class="folder-actions"><span id="folderSelection">No folder selected</span><button value="cancel" class="folder-cancel">Cancel</button><button type="button" class="folder-confirm" id="folderConfirm" disabled>Use this folder</button></div>
   </form>
@@ -276,7 +284,7 @@
           <span class="settings-switch" aria-hidden="true"></span>
         </label>
         <div class="settings-section-title settings-section-spaced">Appearance</div>
-        <label class="settings-row settings-select-row"><span><strong>Language</strong><small>Interface language</small></span><select class="settings-select" id="languageSelect"><option value="system">System default</option><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
+        <label class="settings-row settings-select-row"><span><strong>Language</strong><small>Interface language</small></span><select class="settings-select" id="languageSelect"><option value="system">System default</option><option value="ru">Русский</option><option value="zh-CN">简体中文</option><option value="en">English</option></select></label>
       </section>
       <section class="settings-page" data-settings-content="profile" hidden><header class="settings-page-heading"><button class="settings-mobile-back icon-button" type="button" aria-label="Back to settings"><span class="icon-slot" data-icon="chevronLeft"></span></button><h1>Profile</h1></header><div class="settings-account-identity"><span class="account-avatar account-initials" id="settingsAccountAvatar">?</span><span><strong id="settingsAccountName">Settings</strong><small id="settingsAccountMeta"></small></span></div></section>
       <section class="settings-page" data-settings-content="keyboard-shortcuts" hidden><header class="settings-page-heading"><button class="settings-mobile-back icon-button" type="button" aria-label="Back to settings"><span class="icon-slot" data-icon="chevronLeft"></span></button><h1>Keyboard shortcuts</h1></header><div class="shortcut-row"><span>New chat</span><kbd>⌘ K</kbd></div><div class="shortcut-row"><span>Toggle sidebar</span><kbd>⌘ B</kbd></div><div class="shortcut-row"><span>Toggle bottom panel</span><kbd>⌘ J</kbd></div></section>

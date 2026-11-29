@@ -266,6 +266,10 @@ body{background:var(--app-main);color:var(--app-text)}
 .approval-menu button:hover,.model-option:hover,.model-option.selected{background:var(--app-hover);color:var(--app-text)}
 .folder-dialog{border-color:var(--app-border-default);background:var(--app-panel);color:var(--app-text);box-shadow:var(--app-elevation-shadow)}
 .folder-path-row input{border-color:var(--app-border-default);background:var(--app-input);color:var(--app-text)}
+.folder-create-fields{display:flex;flex:1;min-width:0;gap:6px}
+.folder-create-fields[hidden]{display:none}
+.folder-create-error{padding:6px 12px;color:var(--app-danger,#f87171);font-size:12px}
+#folderNew:disabled,#folderCreate:disabled{opacity:.4;cursor:default}
 .folder-item:hover,.folder-item.selected{background:var(--app-hover)}
 .folder-item .icon-slot{color:var(--app-text-secondary)}
 .approval-review-link{background:var(--app-fog);color:var(--app-text-secondary)}

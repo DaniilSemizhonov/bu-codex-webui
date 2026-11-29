@@ -95,10 +95,10 @@ function imageTitle(source = "") {
   catch { return name; }
 }
 
-export function renderImagePreview(source, { cwd = "", title = "", className = "" } = {}) {
-  const src = imageSource(source, cwd, true);
+export function renderImagePreview(source, { cwd = "", title = "", className = "", localPath = false } = {}) {
+  const src = localPath ? localImageUrl(source, cwd) : imageSource(source, cwd, true);
   if (!src) return "";
-  const reference = parseFileReference(source);
+  const reference = localPath ? { path: source } : parseFileReference(source);
   const label = title || imageTitle(source);
   return `<button type="button" class="message-image-button${className ? ` ${escapeHtml(className)}` : ""}" data-image-src="${escapeHtml(src)}" data-image-title="${escapeHtml(label)}"${reference ? ` data-image-path="${escapeHtml(reference.path)}"` : ""} aria-label="View image: ${escapeHtml(label)}"><img class="message-image" src="${escapeHtml(src)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async"></button>`;
 }
@@ -200,7 +200,8 @@ export function itemImageReferences(item = {}) {
 export function renderItemImages(item = {}, { cwd = "", className = "message-image-grid", excludeText = "" } = {}) {
   const images = itemImageReferences(item).filter(image => !excludeText.includes(image.source));
   if (!images.length) return "";
-  return `<div class="${escapeHtml(className)}">${images.map(image => renderImagePreview(image.source, { cwd, title: image.title })).join("")}</div>`;
+  const localPaths = new Set((Array.isArray(item.content) ? item.content : []).filter(part => part?.type === "localImage").map(part => part.path));
+  return `<div class="${escapeHtml(className)}">${images.map(image => renderImagePreview(image.source, { cwd, title: image.title, localPath: localPaths.has(image.source) })).join("")}</div>`;
 }
 
 const renderFormula = (formula, displayMode, protectedBlocks) => stash(

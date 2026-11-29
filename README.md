@@ -1,4 +1,6 @@
-# Codex WebUI
+# БУ · Codex WebUI
+
+<p align="center"><img src="./public/assets/bu-wink.png" width="120" alt="БУ"></p>
 
 <p align="center">
   <strong>A local, LAN-accessible WebUI for the real Codex app-server.</strong>
@@ -11,14 +13,16 @@
 </p>
 
 <p align="center">
-  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/lezi-fun/codex-webui?style=flat-square"></a>
-  <a href="https://github.com/lezi-fun/codex-webui/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/lezi-fun/codex-webui?style=flat-square"></a>
-  <a href="https://github.com/lezi-fun/codex-webui/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/lezi-fun/codex-webui?style=flat-square"></a>
+  <a href="./LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/DaniilSemizhonov/bu-codex-webui?style=flat-square"></a>
+  <a href="https://github.com/DaniilSemizhonov/bu-codex-webui/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/DaniilSemizhonov/bu-codex-webui?style=flat-square"></a>
+  <a href="https://github.com/DaniilSemizhonov/bu-codex-webui/issues"><img alt="GitHub issues" src="https://img.shields.io/github/issues/DaniilSemizhonov/bu-codex-webui?style=flat-square"></a>
   <a href="https://bun.sh/"><img alt="Bun 1.3 or newer" src="https://img.shields.io/badge/Bun-1.3%2B-fbf0df?style=flat-square&amp;logo=bun&amp;logoColor=000"></a>
 </p>
 
 > [!IMPORTANT]
 > This is an **unofficial community project**. It is not affiliated with, endorsed by, or maintained by OpenAI. OpenAI and Codex are trademarks of their respective owners.
+
+This edition is based on [lezi-fun/codex-webui](https://github.com/lezi-fun/codex-webui) and adds БУ branding and drag-and-drop file attachments (up to 25 MiB per file).
 
 Codex WebUI connects directly to `codex app-server --stdio` and exposes the local Codex experience through a responsive browser interface. It keeps real threads, models, streaming responses, tool activity, approval requests, diffs, and token usage instead of simulating them in a static frontend.
 
@@ -64,8 +68,8 @@ Complete the Codex sign-in flow before starting this project.
 ## Quick start
 
 ```bash
-git clone https://github.com/lezi-fun/codex-webui.git
-cd codex-webui
+git clone https://github.com/DaniilSemizhonov/bu-codex-webui.git
+cd bu-codex-webui
 bun install
 bun run start
 ```
@@ -202,17 +206,36 @@ bun run build
 bun dist/server.js
 ```
 
-## Docker
+## Docker Compose и Portainer
 
-The repository includes a Compose setup for a local container deployment. Set `CODEX_BIN` to an executable Codex CLI path before starting it; the path is mounted read-only into the container. The app starts in projectless mode by default and stores Codex state through the configured volume.
+Образ включает Bun, собранный WebUI и Linux-версию Codex CLI. В контейнере каталог `/home/codex` хранит проекты, сессии, авторизацию и загруженные вложения. На Docker-хосте данные по умолчанию лежат в `/opt/bu-codex-webui`.
 
-```bash
-export CODEX_BIN="$HOME/.codex/packages/standalone/releases/VERSION/bin/codex"
-export CODEX_WEBUI_REVIEW_ROOT="$HOME/projects/my-project"
-docker compose up -d --build
-```
+1. Подготовьте каталоги на Docker-хосте. Укажите свои UID и GID вместо `1000`, если запускаете контейнер от другого пользователя.
 
-The Compose example does not mount the host Docker socket. The image runs as the configured `PUID`/`PGID` user and receives runtime configuration through environment variables.
+   ```sh
+   sudo install -d -m 0700 -o 1000 -g 1000 /opt/bu-codex-webui /opt/bu-codex-webui/projects
+   ```
+
+2. Из каталога репозитория соберите и запустите стэк.
+
+   ```sh
+   docker compose up -d --build
+   docker compose logs -f codex-webui
+   ```
+
+   В Portainer на локальном **Docker Standalone** откройте **Stacks → Add stack → Git Repository**. Укажите URL этого репозитория, reference `refs/heads/main` и Compose path `docker-compose.yml`. Для **Web editor** вставьте тот же Compose-файл и задайте переменную `CODEX_WEBUI_BUILD_CONTEXT=https://github.com/DaniilSemizhonov/bu-codex-webui.git#main`. Если Portainer не поддерживает сборку на подключённом удалённом Docker-хосте, запустите команду Compose на самом хосте.
+
+3. Войдите в свою учётную запись ChatGPT с контейнера. Для входа по коду может понадобиться включить Device code login в настройках безопасности ChatGPT.
+
+   ```sh
+   docker compose exec codex-webui codex login --device-auth
+   ```
+
+   В Portainer ту же команду `codex login --device-auth` можно выполнить в консоли контейнера. После входа перезапустите контейнер, чтобы WebUI увидел сессию.
+
+По умолчанию WebUI доступен на Docker-хосте по адресу `http://127.0.0.1:8899`. Для доступа с другой машины задайте `WEBUI_BIND_IP` и настройте HTTPS через обратный прокси. Задайте пароль через переменную `CODEX_WEBUI_PASSWORD` в Portainer или локальном `.env`. Без неё первый посетитель увидит экран создания пароля. Если прокси ограничивает размер запроса, установите лимит не ниже 25 МиБ для загрузки вложений.
+
+Для размещения данных в другом месте задайте `CODEX_WEBUI_DATA_HOST`. Для открытия конкретного проекта при запуске укажите его путь **внутри контейнера** в `CODEX_WEBUI_CWD`, например `/home/codex/projects/my-project`. Для Undo/Reapply укажите корень этого Git-репозитория в `CODEX_WEBUI_REVIEW_ROOT`.
 
 ## Testing
 

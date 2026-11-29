@@ -26,6 +26,8 @@ const PUBLIC_ASSETS = new Set([
   "/i18n.js",
   "/codex-brand.js",
   "/app.bundle.js",
+  "/assets/bu-wink.png",
+  "/assets/bu-smile.png",
   "/assets/codex-app-icon-128.png",
   "/assets/codex-app-icon.png",
   "/assets/codex-motion/local-context.json",

@@ -14,6 +14,7 @@ import { readWorkspaceContext } from "./workspace-context.js";
 import { searchWorkspaceFiles } from "./file-search.js";
 import { resolveLocalFile } from "./file-service.js";
 import { resolveLocalImage } from "./image-service.js";
+import { AttachmentUploadError, saveAttachment } from "./attachment-service.js";
 import { LiveSessionStore } from "./live-session-service.js";
 import {
   createPasswordSession,
@@ -58,8 +59,9 @@ if (projectless && !configuredReviewRoot) {
 }
 const defaultCwd = resolve(process.env.CODEX_WEBUI_CWD || (projectless ? homeDir : appRoot));
 const browseRoots = defaultBrowseRoots(homeDir);
-const imageRoots = [...new Set([...browseRoots, resolve(tmpdir()), resolve("/tmp")])];
-const fileRoots = [...new Set([...browseRoots, defaultCwd, resolve(tmpdir()), resolve("/tmp")])];
+const uploadRoot = resolve(process.env.CODEX_WEBUI_UPLOAD_DIR || tmpdir());
+const imageRoots = [...new Set([...browseRoots, uploadRoot, resolve(tmpdir()), resolve("/tmp")])];
+const fileRoots = [...new Set([...imageRoots, defaultCwd])];
 const reviewRoots = [resolve(configuredReviewRoot || defaultCwd)];
 const clients = new Set<WebSocket>();
 const sseClients = new Set<ServerResponse>();
@@ -385,7 +387,7 @@ const server = createServer(async (req, res) => {
     return;
   }
   const appRoute = req.method === "GET" && (url.pathname === "/" || /^\/settings(?:\/[^/]+)?\/?$/.test(url.pathname));
-  const loginAssets = new Set(["/", "/index.html", "/style.css", "/favicon.svg", "/auth-bootstrap.js", "/i18n.js", "/codex-brand.js"]);
+  const loginAssets = new Set(["/", "/index.html", "/style.css", "/favicon.svg", "/auth-bootstrap.js", "/i18n.js", "/codex-brand.js", "/assets/bu-wink.png", "/assets/bu-smile.png"]);
   if (url.pathname === "/api/auth/status") {
     const authenticated = isAuthorizedHttpRequest(req, authSecret);
     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
@@ -545,6 +547,24 @@ const server = createServer(async (req, res) => {
     } catch (error) {
       res.writeHead(400, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
       res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+    }
+    return;
+  }
+  if (url.pathname === "/api/files/upload") {
+    if (req.method !== "POST") {
+      sendAuthError(res, 405, "Method not allowed", { allow: "POST" });
+      return;
+    }
+    try {
+      const path = await saveAttachment(req, uploadRoot);
+      res.writeHead(201, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify({ path }));
+    } catch (error) {
+      req.resume();
+      if (!res.destroyed) {
+        if (error instanceof AttachmentUploadError) sendAuthError(res, error.status, error.message);
+        else sendAuthError(res, 500, "Could not save attachment");
+      }
     }
     return;
   }
@@ -803,14 +823,18 @@ terminalWss.on("connection", (client, req) => {
   client.on("error", () => client.close());
 });
 
-const frontendBuild = await Bun.build({
-  entrypoints: [resolve(publicDir, "app.js")],
-  outdir: publicDir,
-  naming: "app.bundle.js",
-  target: "browser",
-  minify: false,
-});
-if (!frontendBuild.success) throw new Error(`Frontend build failed: ${frontendBuild.logs.join("\n")}`);
+if (process.env.CODEX_WEBUI_PREBUILT_FRONTEND === "true") {
+  if (!existsSync(resolve(publicDir, "app.bundle.js"))) throw new Error("Prebuilt frontend bundle is missing");
+} else {
+  const frontendBuild = await Bun.build({
+    entrypoints: [resolve(publicDir, "app.js")],
+    outdir: publicDir,
+    naming: "app.bundle.js",
+    target: "browser",
+    minify: false,
+  });
+  if (!frontendBuild.success) throw new Error(`Frontend build failed: ${frontendBuild.logs.join("\n")}`);
+}
 
 startCodex();
 server.listen(port, host, () => {

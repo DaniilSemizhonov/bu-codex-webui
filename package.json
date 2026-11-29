@@ -3,9 +3,9 @@
   "version": "0.2.0",
   "private": true,
   "license": "MIT",
-  "repository": "github:lezi-fun/codex-webui",
-  "bugs": "https://github.com/lezi-fun/codex-webui/issues",
-  "homepage": "https://github.com/lezi-fun/codex-webui#readme",
+  "repository": "github:DaniilSemizhonov/bu-codex-webui",
+  "bugs": "https://github.com/DaniilSemizhonov/bu-codex-webui/issues",
+  "homepage": "https://github.com/DaniilSemizhonov/bu-codex-webui#readme",
   "type": "module",
   "scripts": {
     "start": "bun run server.ts",

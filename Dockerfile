@@ -27,5 +27,10 @@ COPY . .
 RUN bun build public/app.js --target=browser --outfile=public/app.bundle.js
 ENV CODEX_WEBUI_PREBUILT_FRONTEND=true
 
+ARG PUID=1000
+ARG PGID=1000
+RUN install -d -m 0700 -o "${PUID}" -g "${PGID}" \
+        /home/codex /home/codex/.codex /home/codex/projects /home/codex/attachments
+
 EXPOSE 8899
 CMD ["bun", "run", "start"]

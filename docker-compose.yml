@@ -1,8 +1,12 @@
 services:
   codex-webui:
     image: bu-codex-webui:local
+    pull_policy: build
     build:
       context: ${CODEX_WEBUI_BUILD_CONTEXT:-.}
+      args:
+        PUID: "${PUID:-1000}"
+        PGID: "${PGID:-1000}"
     restart: unless-stopped
     init: true
     user: "${PUID:-1000}:${PGID:-1000}"
@@ -23,14 +27,13 @@ services:
       CODEX_WEBUI_NTFY_URL: ${CODEX_WEBUI_NTFY_URL:-https://ntfy.sh}
       TZ: ${TZ:-Europe/Moscow}
     volumes:
-      - type: bind
-        source: ${CODEX_WEBUI_DATA_HOST:-/opt/bu-codex-webui}
-        target: /home/codex
-        bind:
-          create_host_path: false
+      - "${CODEX_WEBUI_DATA_HOST:-codex-home}:/home/codex"
     healthcheck:
       test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:8899/api/health').then(r => {if (!r.ok) process.exit(1)}).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 20s
+
+volumes:
+  codex-home:

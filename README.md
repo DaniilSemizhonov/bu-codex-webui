@@ -208,15 +208,9 @@ bun dist/server.js
 
 ## Docker Compose и Portainer
 
-Образ включает Bun, собранный WebUI и Linux-версию Codex CLI. В контейнере каталог `/home/codex` хранит проекты, сессии, авторизацию и загруженные вложения. На Docker-хосте данные по умолчанию лежат в `/opt/bu-codex-webui`.
+Образ включает Bun, собранный WebUI и Linux-версию Codex CLI. Docker создаёт том `codex-home` при первом запуске. В нём хранятся проекты, сессии, авторизация и вложения. В контейнере том доступен по пути `/home/codex`.
 
-1. Подготовьте каталоги на Docker-хосте. Укажите свои UID и GID вместо `1000`, если запускаете контейнер от другого пользователя.
-
-   ```sh
-   sudo install -d -m 0700 -o 1000 -g 1000 /opt/bu-codex-webui /opt/bu-codex-webui/projects
-   ```
-
-2. Из каталога репозитория соберите и запустите стэк.
+1. Из каталога репозитория соберите и запустите стэк.
 
    ```sh
    docker compose up -d --build
@@ -225,7 +219,7 @@ bun dist/server.js
 
    В Portainer на локальном **Docker Standalone** откройте **Stacks → Add stack → Git Repository**. Укажите URL этого репозитория, reference `refs/heads/main` и Compose path `docker-compose.yml`. Для **Web editor** вставьте тот же Compose-файл и задайте переменную `CODEX_WEBUI_BUILD_CONTEXT=https://github.com/DaniilSemizhonov/bu-codex-webui.git#main`. Если Portainer не поддерживает сборку на подключённом удалённом Docker-хосте, запустите команду Compose на самом хосте.
 
-3. Войдите в свою учётную запись ChatGPT с контейнера. Для входа по коду может понадобиться включить Device code login в настройках безопасности ChatGPT.
+2. Войдите в свою учётную запись ChatGPT с контейнера. Для входа по коду может понадобиться включить Device code login в настройках безопасности ChatGPT.
 
    ```sh
    docker compose exec codex-webui codex login --device-auth
@@ -235,7 +229,9 @@ bun dist/server.js
 
 По умолчанию WebUI доступен на Docker-хосте по адресу `http://127.0.0.1:8899`. Для доступа с другой машины задайте `WEBUI_BIND_IP` и настройте HTTPS через обратный прокси. Задайте пароль через переменную `CODEX_WEBUI_PASSWORD` в Portainer или локальном `.env`. Без неё первый посетитель увидит экран создания пароля. Если прокси ограничивает размер запроса, установите лимит не ниже 25 МиБ для загрузки вложений.
 
-Для размещения данных в другом месте задайте `CODEX_WEBUI_DATA_HOST`. Для открытия конкретного проекта при запуске укажите его путь **внутри контейнера** в `CODEX_WEBUI_CWD`, например `/home/codex/projects/my-project`. Для Undo/Reapply укажите корень этого Git-репозитория в `CODEX_WEBUI_REVIEW_ROOT`.
+Чтобы использовать папку на Docker-хосте вместо тома, задайте `CODEX_WEBUI_DATA_HOST` с абсолютным путём. Заранее создайте эту папку и подкаталог `projects` с владельцем, который совпадает с `PUID:PGID` (по умолчанию `1000:1000`). Если у вас уже есть данные в `/opt/bu-codex-webui`, сохраните доступ к ним с помощью `CODEX_WEBUI_DATA_HOST=/opt/bu-codex-webui`.
+
+Для открытия проекта при запуске укажите его путь внутри контейнера в `CODEX_WEBUI_CWD`, например `/home/codex/projects/my-project`. Для Undo/Reapply укажите корень этого Git-репозитория в `CODEX_WEBUI_REVIEW_ROOT`.
 
 ## Testing
 

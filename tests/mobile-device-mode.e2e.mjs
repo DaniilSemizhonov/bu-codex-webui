@@ -15,7 +15,7 @@ const before=await page.evaluate(()=>({
   innerWidth,
   coarse:matchMedia('(pointer: coarse)').matches,
   mobileClass:document.documentElement.classList.contains('mobile-device'),
-  sidebarX:document.querySelector('#sidebar').getBoundingClientRect().x,
+  sidebarVisibility:getComputedStyle(document.querySelector('#sidebar')).visibility,
   sidebarPosition:getComputedStyle(document.querySelector('#sidebar')).position,
   sidebarShadow:getComputedStyle(document.querySelector('#sidebar')).boxShadow,
 }));
@@ -33,5 +33,21 @@ const after=await page.evaluate(()=>{const sidebar=document.querySelector('#side
 }});
 await page.screenshot({path:artifact('mobile-device-sidebar.png'),fullPage:false});
 console.log(JSON.stringify({before,after},null,2));
+await page.touchscreen.tap(after.right+10,150);
+await page.waitForFunction(()=>document.querySelector('#sidebarBackdrop').hidden);
+for(const width of [320,393,430]){
+  await page.setViewportSize({width,height:800});
+  const overlap=await page.evaluate(()=>{
+    let previousRight=0;
+    for(const selector of ['.add-control','#composerProjectButton','#modeButton','#modelButton','#sendButton']){
+      const box=document.querySelector(selector).getBoundingClientRect();
+      if(!box.width)continue;
+      if(box.left<previousRight-0.5||box.right>innerWidth)return selector;
+      previousRight=box.right;
+    }
+    return null;
+  });
+  if(overlap)throw new Error(`Overlapping composer control at ${width}px: ${overlap}`);
+}
 await browser.close();
-if(!before.coarse||!before.mobileClass||before.sidebarPosition!=='fixed'||before.sidebarX>=0||before.sidebarShadow!=='none'||!after.mobileOpen||after.bodyHidden||Math.abs(after.x)>.5||after.width>948||after.shadow==='none'||!after.topElement)process.exit(1);
+if(!before.coarse||!before.mobileClass||before.sidebarPosition!=='fixed'||before.sidebarVisibility!=='hidden'||before.sidebarShadow!=='none'||!after.mobileOpen||after.bodyHidden||Math.abs(after.x)>.5||after.width>948||after.shadow==='none'||!after.topElement)process.exit(1);

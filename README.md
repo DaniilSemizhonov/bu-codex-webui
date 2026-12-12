@@ -241,7 +241,7 @@ The optional `telegram-bot` Compose service reviews posts using the Codex accoun
 ### Set up
 
 1. Create a bot via `/newbot` in `@BotFather` and save its token. Add it to the target group as a regular member and leave Telegram privacy mode enabled. The token must not be in use by another poller or webhook.
-2. Find the group and user IDs. Before starting the poller, send `/start@your_bot` from your Telegram account in the group and open a terminal:
+2. Find the group ID. Before starting the poller, send `/start@your_bot` from your Telegram account in the group and open a terminal:
 
    ```sh
    read -rs BOT_TOKEN
@@ -249,7 +249,7 @@ The optional `telegram-bot` Compose service reviews posts using the Codex accoun
    unset BOT_TOKEN
    ```
 
-   Paste the token when `read` waits for input. In the matching update, `message.chat.id` is the negative group ID and `message.from.id` is your positive user ID.
+   Paste the token when `read` waits for input. In the matching update, `message.chat.id` is the negative group ID.
 3. Open the project folder with the editorial `AGENTS.md` in WebUI. The folder and file must be visible inside the `codex-webui` container. Start a dedicated editing conversation, send an initial message, and keep the conversation selected. To display its ID, run this in the browser developer console:
 
    ```js
@@ -262,7 +262,6 @@ The optional `telegram-bot` Compose service reviews posts using the Codex accoun
    ```dotenv
    TELEGRAM_BOT_TOKEN=<token from BotFather>
    TELEGRAM_CHAT_ID=<message.chat.id>
-   TELEGRAM_USER_ID=<message.from.id>
    CODEX_WEBUI_TELEGRAM_THREAD_ID=<active WebUI conversation ID>
    CODEX_WEBUI_TELEGRAM_BRIDGE_TOKEN=<generated service token>
    ```
@@ -276,9 +275,9 @@ The optional `telegram-bot` Compose service reviews posts using the Codex accoun
 
 ### Review a post
 
-Reply to a draft and select the private `/review` command from Telegram's command menu. Only the configured user can call it in the configured group. The bot shows “Проверяю пост…” to that user, then replaces it with the review. If Telegram doesn't include the source post, paste the draft after `/review`. Ordinary public commands are ignored. If the WebUI conversation is busy, the bot asks you to try again after the current turn.
+Anyone in the configured group can reply to a draft with the private `/review` command from Telegram's command menu. The bot shows “Проверяю пост…” only to the person who called it, then replaces it with the review. If Telegram doesn't include the source post, paste the draft after `/review`. Ordinary public commands are ignored. If the WebUI conversation is busy, the bot asks you to try again after the current turn.
 
-The draft and answer are saved in the selected WebUI conversation. Even if the ephemeral Telegram reply disappears, the completed review stays in WebUI.
+Everyone's drafts and answers are saved in the same WebUI conversation and share its context. Even if the ephemeral Telegram reply disappears, the completed review stays in WebUI.
 
 ## Testing
 

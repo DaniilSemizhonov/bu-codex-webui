@@ -2,18 +2,16 @@ import { TELEGRAM_REVIEW_PATH, TELEGRAM_REVIEW_TIMEOUT_MS } from "./telegram-rev
 
 const token = process.env.TELEGRAM_BOT_TOKEN || "";
 const chatId = Number(process.env.TELEGRAM_CHAT_ID);
-const userId = Number(process.env.TELEGRAM_USER_ID);
 const bridgeToken = process.env.CODEX_WEBUI_TELEGRAM_BRIDGE_TOKEN || "";
 const bridgeUrl = process.env.CODEX_WEBUI_TELEGRAM_BRIDGE_URL || "http://codex-webui:8900";
-if (!/^\d+:[\w-]+$/.test(token) || !Number.isSafeInteger(chatId) || chatId >= 0 ||
-    !Number.isSafeInteger(userId) || userId <= 0 || bridgeToken.length < 32) {
-  throw new Error("Set TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_USER_ID and CODEX_WEBUI_TELEGRAM_BRIDGE_TOKEN");
+if (!/^\d+:[\w-]+$/.test(token) || !Number.isSafeInteger(chatId) || chatId >= 0 || bridgeToken.length < 32) {
+  throw new Error("Set TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID and CODEX_WEBUI_TELEGRAM_BRIDGE_TOKEN");
 }
 
 type TelegramMessage = {
   date: number;
   chat: { id: number };
-  from?: { id: number };
+  from?: { id: number; is_bot: boolean };
   sender_chat?: unknown;
   text?: string;
   ephemeral_message_id?: number;
@@ -69,7 +67,8 @@ async function reviewDraft(draft: string) {
 }
 
 async function handle(message: TelegramMessage, username: string) {
-  if (message.chat.id !== chatId || message.from?.id !== userId || message.sender_chat ||
+  const sender = message.from;
+  if (message.chat.id !== chatId || !sender || sender.is_bot || message.sender_chat ||
       message.ephemeral_message_id == null || Date.now() / 1000 - message.date >= 14) return;
   const match = /^\/review(?:@(\w+))?(?:\s+([\s\S]*))?$/i.exec(message.text || "");
   if (!match || (match[1] && match[1].toLowerCase() !== username.toLowerCase())) return;
@@ -80,14 +79,14 @@ async function handle(message: TelegramMessage, username: string) {
     chat_id: chatId,
     text,
     reply_parameters: { ephemeral_message_id: message.ephemeral_message_id },
-    ephemeral_message_parameters: { receiver_user_id: userId },
+    ephemeral_message_parameters: { receiver_user_id: sender.id },
   }, 5000);
   if (!draft || placeholder.ephemeral_message_id == null) return;
   const review = await reviewDraft(draft);
   if (shutdown.signal.aborted) return;
   await telegram("editEphemeralMessageText", {
     chat_id: chatId,
-    receiver_user_id: userId,
+    receiver_user_id: sender.id,
     ephemeral_message_id: placeholder.ephemeral_message_id,
     text: review,
     link_preview_options: { is_disabled: true },
@@ -97,7 +96,7 @@ async function handle(message: TelegramMessage, username: string) {
 async function run() {
   const { username } = await telegram<{ username: string }>("getMe", {});
   await telegram("setMyCommands", {
-    scope: { type: "chat_member", chat_id: chatId, user_id: userId },
+    scope: { type: "chat", chat_id: chatId },
     commands: [{ command: "review", description: "Предложить правки к посту", is_ephemeral: true }],
   });
   console.log(`[telegram-bot] @${username} is ready`);
@@ -128,7 +127,7 @@ try {
   await run();
 } catch {
   if (!shutdown.signal.aborted) {
-    console.error("[telegram-bot] Could not register /review. Check the bot token, group membership and Telegram IDs.");
+    console.error("[telegram-bot] Could not register /review. Check the bot token, group membership and chat ID.");
     process.exitCode = 1;
   }
 }

@@ -236,12 +236,12 @@ bun dist/server.js
 
 ## Telegram post editor
 
-The optional `telegram-bot` Compose service reviews posts using the Codex account signed in to WebUI. It uses a fixed conversation and its project rules, so you can continue the review in the browser. The bot uses Telegram long polling; it needs no separate OpenAI API key, public webhook, or published port.
+The optional `telegram-bot` Compose service reviews posts using the Codex account signed in to WebUI. An administrator can configure commands such as `/review_news` or `/review_social` in a private chat with the bot. Each command in each group uses its own WebUI conversation and the selected project's `AGENTS.md`. The bot uses Telegram long polling; it needs no separate OpenAI API key, public webhook, or published port.
 
 ### Set up
 
-1. Create a bot via `/newbot` in `@BotFather` and save its token. Add it to the target group as a regular member and leave Telegram privacy mode enabled. The token must not be in use by another poller or webhook.
-2. Find the group ID. Before starting the poller, send `/start@your_bot` from your Telegram account in the group and open a terminal:
+1. Create a bot via `/newbot` in `@BotFather` and save its token. Add it to the target groups as a regular member and leave Telegram privacy mode enabled. The token must not be in use by another poller or webhook.
+2. Find your Telegram user ID. Before starting the poller, open a private chat with the bot and send `/start`. In a terminal:
 
    ```sh
    read -rs BOT_TOKEN
@@ -249,35 +249,44 @@ The optional `telegram-bot` Compose service reviews posts using the Codex accoun
    unset BOT_TOKEN
    ```
 
-   Paste the token when `read` waits for input. In the matching update, `message.chat.id` is the negative group ID.
-3. Open the project folder with the editorial `AGENTS.md` in WebUI. The folder and file must be visible inside the `codex-webui` container. Start a dedicated editing conversation, send an initial message, and keep the conversation selected. To display its ID, run this in the browser developer console:
-
-   ```js
-   document.querySelector('.thread-item.active')?.dataset.id
-   ```
-
-   Codex loads the project's instructions for Telegram reviews just as it does for WebUI requests. Use `AGENTS.md` to define tone, what to flag, and the shape of the answer, such as “first list the three most important changes, then give the revised post.”
-4. Fill in the following variables in the Compose `.env` file. Use `openssl rand -hex 32` to generate the bridge token.
+   Paste the token when `read` waits for input. In the matching update, `message.from.id` is your positive user ID.
+3. Fill in the following variables in the Compose `.env` file. Use `openssl rand -hex 32` to generate the bridge token.
 
    ```dotenv
    TELEGRAM_BOT_TOKEN=<token from BotFather>
-   TELEGRAM_CHAT_ID=<message.chat.id>
-   CODEX_WEBUI_TELEGRAM_THREAD_ID=<active WebUI conversation ID>
+   TELEGRAM_ADMIN_ID=<message.from.id>
    CODEX_WEBUI_TELEGRAM_BRIDGE_TOKEN=<generated service token>
    ```
 
-5. Start the services and check the bot's logs:
+4. Start the services and check the bot's logs:
 
    ```sh
    docker compose --profile telegram up -d --build
    docker compose logs -f telegram-bot
    ```
 
+### Manage commands from Telegram
+
+Send `/start` in the bot's private chat. If you don't know a group's ID, send `/chatid@your_bot` in that group from the administrator account; the bot sends the ID to you privately. For channel comments, use the linked discussion group's ID.
+
+In the private chat, send commands such as:
+
+```text
+/addreview news -1001234567890 /home/codex/projects/news
+/addreview social -1001234567890 /home/codex/projects/social
+/reviews
+/delreview social -1001234567890
+```
+
+The administrator is the only person who can change bindings. Use the **absolute path inside the WebUI container**; projects must be under `/home/codex/projects` by default (override with `CODEX_WEBUI_TELEGRAM_PROJECT_ROOT` if needed). Put the style and format rules in each project's `AGENTS.md`.
+
+The first review creates a conversation automatically. Bindings and conversation IDs persist in the WebUI volume. Re-running `/addreview` with a new folder switches the command to a new conversation; removing a command leaves the old conversation in WebUI. If that conversation was manually deleted and you want a fresh one, remove and re-add the command. An existing legacy `/review` still works if `TELEGRAM_CHAT_ID` and `CODEX_WEBUI_TELEGRAM_THREAD_ID` are both set.
+
 ### Review a post
 
-Anyone in the configured group can reply to a draft with the private `/review` command from Telegram's command menu. The bot shows “Проверяю пост…” only to the person who called it, then replaces it with the review. If Telegram doesn't include the source post, paste the draft after `/review`. Ordinary public commands are ignored. If the WebUI conversation is busy, the bot asks you to try again after the current turn.
+Anyone in the configured group can reply to a draft with a private command such as `/review_news` from Telegram's command menu. The bot shows “Проверяю пост…” only to the person who called it, then replaces it with the review. If Telegram doesn't include the source post, paste the draft after the command. Ordinary public review commands are ignored. If the command's WebUI conversation is busy, the bot asks you to try again after the current turn.
 
-Everyone's drafts and answers are saved in the same WebUI conversation and share its context. Even if the ephemeral Telegram reply disappears, the completed review stays in WebUI.
+Drafts and answers from members who use the same command in the same group share that conversation's context. Even if the ephemeral Telegram reply disappears, the review stays in WebUI.
 
 ## Testing
 

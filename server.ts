@@ -22,6 +22,7 @@ import {
   TelegramReviewError,
   TelegramReviewService,
 } from "./telegram-review-service.js";
+import { isGroupId, isReviewCommand, TELEGRAM_ROUTES_PATH, TelegramReviewRoutes } from "./telegram-review-routes.js";
 import {
   createPasswordSession,
   createStoredPassword,
@@ -62,16 +63,25 @@ const ntfyTopic = process.env.CODEX_WEBUI_NTFY_TOPIC || null;
 const ntfyUrl = (process.env.CODEX_WEBUI_NTFY_URL || "https://ntfy.sh").replace(/\/+$/, "");
 const telegramToken = process.env.CODEX_WEBUI_TELEGRAM_BRIDGE_TOKEN || "";
 const telegramThreadId = process.env.CODEX_WEBUI_TELEGRAM_THREAD_ID?.trim() || "";
+const telegramChatId = Number(process.env.TELEGRAM_CHAT_ID);
 const telegramPort = Number(process.env.CODEX_WEBUI_TELEGRAM_PORT || 8900);
 const telegramEnabled = Boolean(telegramToken || telegramThreadId);
-if (telegramEnabled && (telegramToken.length < 32 || !telegramThreadId)) {
-  throw new Error("Telegram setup requires CODEX_WEBUI_TELEGRAM_THREAD_ID and a bridge token of at least 32 characters");
+if (telegramEnabled && telegramToken.length < 32) {
+  throw new Error("Telegram setup requires a bridge token of at least 32 characters");
 }
-const telegramReview = telegramEnabled ? new TelegramReviewService(telegramToken, telegramThreadId, request) : null;
+const legacyTelegramRoute = telegramThreadId && isGroupId(telegramChatId)
+  ? { chatId: telegramChatId, command: "review", threadId: telegramThreadId }
+  : null;
 if (projectless && !configuredReviewRoot) {
   throw new Error("CODEX_WEBUI_REVIEW_ROOT is required when CODEX_WEBUI_PROJECTLESS=true");
 }
 const defaultCwd = resolve(process.env.CODEX_WEBUI_CWD || (projectless ? homeDir : appRoot));
+const telegramReview = telegramEnabled ? new TelegramReviewService(telegramToken, request) : null;
+const telegramRoutes = telegramEnabled ? new TelegramReviewRoutes(
+  join(process.env.CODEX_HOME || join(homeDir, ".codex"), "webui-telegram-routes.json"),
+  resolve(process.env.CODEX_WEBUI_TELEGRAM_PROJECT_ROOT || defaultCwd),
+) : null;
+const activeTelegramRoutes = new Set<string>();
 const browseRoots = defaultBrowseRoots(homeDir);
 const uploadRoot = resolve(process.env.CODEX_WEBUI_UPLOAD_DIR || tmpdir());
 const imageRoots = [...new Set([...browseRoots, uploadRoot, resolve(tmpdir()), resolve("/tmp")])];
@@ -398,28 +408,81 @@ function sendAuthError(res: ServerResponse, status: number, error: string, extra
   res.end(JSON.stringify({ error }));
 }
 
-const telegramServer = telegramReview && createServer(async (req, res) => {
-  if (req.url !== TELEGRAM_REVIEW_PATH) return sendAuthError(res, 404, "not_found");
-  if (!telegramReview.authorize(req.headers.authorization)) return sendAuthError(res, 401, "unauthorized");
-  if (req.method !== "POST") return sendAuthError(res, 405, "method_not_allowed", { allow: "POST" });
-  if (!connected || shuttingDown) return sendAuthError(res, 503, "session_unavailable");
+function sendTelegramJson(res: ServerResponse, payload: object) {
+  res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(payload));
+}
 
-  let draft: string;
+function listTelegramRoutes(store: TelegramReviewRoutes) {
+  const routes = store.list();
+  return legacyTelegramRoute ? [...routes, legacyTelegramRoute] : routes;
+}
+
+const telegramServer = telegramReview && telegramRoutes && createServer(async (req, res) => {
+  const isReview = req.url === TELEGRAM_REVIEW_PATH;
+  if (!isReview && req.url !== TELEGRAM_ROUTES_PATH) return sendAuthError(res, 404, "not_found");
+  if (!telegramReview.authorize(req.headers.authorization)) return sendAuthError(res, 401, "unauthorized");
+  if (!isReview && req.method === "GET") return sendTelegramJson(res, { routes: listTelegramRoutes(telegramRoutes) });
+  const allowed = isReview ? ["POST"] : ["GET", "POST", "DELETE"];
+  if (!allowed.includes(req.method || "")) return sendAuthError(res, 405, "method_not_allowed", { allow: allowed.join(", ") });
+
+  let payload: any;
   try {
-    const payload = await readJsonBody(req, 32_768);
-    if (typeof payload?.draft !== "string") return sendAuthError(res, 400, "invalid_draft");
-    draft = payload.draft.trim();
-    if (!draft || draft.length > 4096) return sendAuthError(res, 400, "invalid_draft");
+    payload = await readJsonBody(req, 32_768);
   } catch {
-    return sendAuthError(res, 400, "invalid_draft");
+    return sendAuthError(res, 400, "invalid_payload");
   }
+  const { chatId, command } = payload ?? {};
+  if (!isGroupId(chatId) || (!isReviewCommand(command) && !(isReview && command === "review"))) {
+    return sendAuthError(res, 400, "invalid_route");
+  }
+  const key = `${chatId}:${command}`;
+  if (activeTelegramRoutes.has(key)) return sendAuthError(res, 409, "session_busy");
+
+  if (!isReview) {
+    try {
+      if (req.method === "DELETE") telegramRoutes.delete(chatId, command);
+      else {
+        let cwd: string;
+        try { cwd = telegramRoutes.projectPath(payload.cwd); }
+        catch { return sendAuthError(res, 400, "project_unavailable"); }
+        const routes = listTelegramRoutes(telegramRoutes);
+        if (!telegramRoutes.find(chatId, command) && routes.filter(route => route.chatId === chatId).length >= 100) {
+          return sendAuthError(res, 400, "too_many_commands");
+        }
+        telegramRoutes.set(chatId, command, cwd);
+      }
+      return sendTelegramJson(res, { routes: listTelegramRoutes(telegramRoutes) });
+    } catch {
+      return sendAuthError(res, 500, "route_save_failed");
+    }
+  }
+
+  const draft = typeof payload.draft === "string" ? payload.draft.trim() : "";
+  if (!draft || draft.length > 4096) return sendAuthError(res, 400, "invalid_draft");
+  if (!connected || shuttingDown) return sendAuthError(res, 503, "session_unavailable");
+  const route = telegramRoutes.find(chatId, command);
+  const legacy = legacyTelegramRoute?.chatId === chatId && command === "review" ? legacyTelegramRoute : null;
+  if (!route && !legacy) return sendAuthError(res, 404, "route_not_found");
+  if (route) {
+    try {
+      if (telegramRoutes.projectPath(route.cwd) !== route.cwd) return sendAuthError(res, 503, "project_unavailable");
+    } catch { return sendAuthError(res, 503, "project_unavailable"); }
+  }
+  activeTelegramRoutes.add(key);
   try {
-    const text = await telegramReview.review(draft);
-    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-    res.end(JSON.stringify({ text }));
+    const target = route
+      ? route.threadId
+        ? { threadId: route.threadId, cwd: route.cwd }
+        : { cwd: route.cwd, name: `Telegram /${command} (${chatId})`, assignThread: (id: string) => telegramRoutes.assignThread(route, id) }
+      : { threadId: legacy!.threadId };
+    const text = await telegramReview.review(draft, target);
+    sendTelegramJson(res, { text });
   } catch (error) {
     if (error instanceof TelegramReviewError) return sendAuthError(res, error.status, error.message);
     sendAuthError(res, 502, "review_failed");
+  } finally {
+    activeTelegramRoutes.delete(key);
   }
 });
 

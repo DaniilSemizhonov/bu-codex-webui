@@ -19,15 +19,19 @@ type ReviewJob = {
   lastAnswer?: string;
   finish: (result: ReviewResult) => void;
 };
+type ReviewTarget = { threadId: string; cwd?: string } | {
+  cwd: string;
+  name: string;
+  assignThread: (threadId: string) => void;
+};
 
 export class TelegramReviewService {
   private readonly tokenDigest: Buffer;
-  private browserStarts = 0;
-  private job: ReviewJob | null = null;
+  private readonly browserStarts = new Map<string, number>();
+  private readonly jobs = new Map<string, ReviewJob>();
 
   constructor(
     token: string,
-    private readonly threadId: string,
     private readonly request: (method: string, params: any) => Promise<any>,
   ) {
     this.tokenDigest = digest(`Bearer ${token}`);
@@ -38,34 +42,43 @@ export class TelegramReviewService {
   }
 
   async requestFromBrowser(method: string, params: any) {
-    const sameThread = params.threadId === this.threadId;
-    if (sameThread && this.job && (method === "turn/start" || method === "turn/steer" || method === "thread/delete")) {
+    const threadId = params.threadId;
+    if (this.jobs.has(threadId) && (method === "turn/start" || method === "turn/steer" || method === "thread/delete")) {
       throw new Error("Telegram is reviewing a post in this session");
     }
-    if (!sameThread || method !== "turn/start") return this.request(method, params);
-    this.browserStarts++;
+    if (!threadId || method !== "turn/start") return this.request(method, params);
+    this.browserStarts.set(threadId, (this.browserStarts.get(threadId) ?? 0) + 1);
     try {
       return await this.request(method, params);
     } finally {
-      this.browserStarts--;
+      const count = this.browserStarts.get(threadId)! - 1;
+      if (count) this.browserStarts.set(threadId, count);
+      else this.browserStarts.delete(threadId);
     }
   }
 
-  async review(draft: string) {
-    if (this.job || this.browserStarts) throw new TelegramReviewError(409, "session_busy");
-
+  async review(draft: string, target: ReviewTarget) {
+    const existing = "threadId" in target;
+    const threadId = existing ? target.threadId : await this.startThread(target.cwd);
+    if (this.jobs.has(threadId) || this.browserStarts.has(threadId)) throw new TelegramReviewError(409, "session_busy");
     const { promise, resolve } = Promise.withResolvers<ReviewResult>();
     const job: ReviewJob = { finish: resolve };
-    this.job = job;
+    this.jobs.set(threadId, job);
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      const { thread } = await this.request("thread/resume", { threadId: this.threadId, excludeTurns: true });
-      if (thread?.status?.type === "active") throw new TelegramReviewError(409, "session_busy");
-      if (thread?.status?.type !== "idle" || !thread.cwd) throw new TelegramReviewError(503, "session_unavailable");
+      let cwd = target.cwd;
+      if (existing) {
+        const { thread } = await this.request("thread/resume", { threadId, excludeTurns: true });
+        if (thread?.status?.type === "active") throw new TelegramReviewError(409, "session_busy");
+        if (thread?.status?.type !== "idle" || !thread.cwd || (cwd && cwd !== thread.cwd)) {
+          throw new TelegramReviewError(503, "session_unavailable");
+        }
+        cwd = thread.cwd;
+      }
 
       const { turn } = await this.request("turn/start", {
-        threadId: this.threadId,
-        cwd: thread.cwd,
+        threadId,
+        cwd,
         approvalPolicy: "never",
         sandboxPolicy: { type: "readOnly", networkAccess: false },
         input: [{
@@ -86,24 +99,28 @@ export class TelegramReviewService {
         throw new TelegramReviewError(502, "review_failed");
       }
       job.turnId = turn.id;
+      if (!existing) {
+        target.assignThread(threadId);
+        void this.request("thread/name/set", { threadId, name: target.name }).catch(() => {});
+      }
       timeout = setTimeout(() => resolve({ error: new TelegramReviewError(504, "review_timeout") }), TELEGRAM_REVIEW_TIMEOUT_MS);
       const result = await promise;
       if ("error" in result) {
         if (result.error.status === 504) {
-          void this.request("turn/interrupt", { threadId: this.threadId, turnId: turn.id }).catch(() => {});
+          void this.request("turn/interrupt", { threadId, turnId: turn.id }).catch(() => {});
         }
         throw result.error;
       }
       return result.text;
     } finally {
       clearTimeout(timeout);
-      this.job = null;
+      this.jobs.delete(threadId);
     }
   }
 
   onNotification(method: string, params: any) {
-    const job = this.job;
-    if (!job || params?.threadId !== this.threadId) return;
+    const job = this.jobs.get(params?.threadId);
+    if (!job) return;
     // The start notification can arrive before the RPC response.
     if (method === "turn/started" && !job.turnId) job.turnId = params.turn?.id;
     if (!job.turnId) return;
@@ -118,7 +135,15 @@ export class TelegramReviewService {
   }
 
   disconnect() {
-    this.job?.finish({ error: new TelegramReviewError(503, "session_unavailable") });
+    for (const job of this.jobs.values()) {
+      job.finish({ error: new TelegramReviewError(503, "session_unavailable") });
+    }
+  }
+
+  private async startThread(cwd: string) {
+    const { thread } = await this.request("thread/start", { cwd, sandbox: "read-only", approvalPolicy: "never" });
+    if (!thread?.id) throw new TelegramReviewError(503, "session_unavailable");
+    return thread.id as string;
   }
 }
 

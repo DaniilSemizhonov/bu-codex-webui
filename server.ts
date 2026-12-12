@@ -18,6 +18,11 @@ import { resolveLocalImage } from "./image-service.js";
 import { AttachmentUploadError, saveAttachment } from "./attachment-service.js";
 import { LiveSessionStore } from "./live-session-service.js";
 import {
+  TELEGRAM_REVIEW_PATH,
+  TelegramReviewError,
+  TelegramReviewService,
+} from "./telegram-review-service.js";
+import {
   createPasswordSession,
   createStoredPassword,
   isAllowedBrowserRpcMethod,
@@ -55,6 +60,14 @@ const projectless = process.env.CODEX_WEBUI_PROJECTLESS === "true";
 const configuredReviewRoot = process.env.CODEX_WEBUI_REVIEW_ROOT || null;
 const ntfyTopic = process.env.CODEX_WEBUI_NTFY_TOPIC || null;
 const ntfyUrl = (process.env.CODEX_WEBUI_NTFY_URL || "https://ntfy.sh").replace(/\/+$/, "");
+const telegramToken = process.env.CODEX_WEBUI_TELEGRAM_BRIDGE_TOKEN || "";
+const telegramThreadId = process.env.CODEX_WEBUI_TELEGRAM_THREAD_ID?.trim() || "";
+const telegramPort = Number(process.env.CODEX_WEBUI_TELEGRAM_PORT || 8900);
+const telegramEnabled = Boolean(telegramToken || telegramThreadId);
+if (telegramEnabled && (telegramToken.length < 32 || !telegramThreadId)) {
+  throw new Error("Telegram setup requires CODEX_WEBUI_TELEGRAM_THREAD_ID and a bridge token of at least 32 characters");
+}
+const telegramReview = telegramEnabled ? new TelegramReviewService(telegramToken, telegramThreadId, request) : null;
 if (projectless && !configuredReviewRoot) {
   throw new Error("CODEX_WEBUI_REVIEW_ROOT is required when CODEX_WEBUI_PROJECTLESS=true");
 }
@@ -88,9 +101,12 @@ const accountLoader = createAccountIdentityLoader(async (refresh) => {
 function startCodex() {
   if (shuttingDown) return;
   if (codex && codex.exitCode === null) return;
+  const env = { ...process.env };
+  delete env.CODEX_WEBUI_TELEGRAM_BRIDGE_TOKEN;
+  delete env.TELEGRAM_BOT_TOKEN;
   const child = spawn("codex", ["app-server", "--stdio"], {
     cwd: defaultCwd,
-    env: process.env,
+    env,
     stdio: ["pipe", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
@@ -114,6 +130,7 @@ function startCodex() {
   child.stderr.on("data", (data) => console.error("[codex app-server]", String(data).trimEnd()));
   child.on("exit", (code, signal) => {
     connected = false;
+    telegramReview?.disconnect();
     accountLoader.invalidate();
     reviewDiffs.clear();
     threadEvents.pending.clear();
@@ -197,6 +214,7 @@ function handleCodex(message: any) {
     return;
   }
   if (message.method) {
+    telegramReview?.onNotification(message.method, message.params);
     if (message.method === "account/updated") accountLoader.invalidate();
     if (message.method === "turn/diff/updated") reviewDiffs.record(message.params || {});
     if (message.method === "item/fileChange/patchUpdated") recordFileChangeDiff(message.params || {});
@@ -288,7 +306,9 @@ async function dispatchBrowserMessage(message: any) {
       const params = message.params || {};
       const result = message.method === "host/thread/live"
         ? await readLiveThread(params.threadId)
-        : await request(message.method, params);
+        : telegramReview
+          ? await telegramReview.requestFromBrowser(message.method, params)
+          : await request(message.method, params);
       recordThreadPathsFromRpc(result);
       recordReviewDiffsFromRpc(message.method, params, result);
       return { type: "rpc/result", id, result };
@@ -377,6 +397,31 @@ function sendAuthError(res: ServerResponse, status: number, error: string, extra
   });
   res.end(JSON.stringify({ error }));
 }
+
+const telegramServer = telegramReview && createServer(async (req, res) => {
+  if (req.url !== TELEGRAM_REVIEW_PATH) return sendAuthError(res, 404, "not_found");
+  if (!telegramReview.authorize(req.headers.authorization)) return sendAuthError(res, 401, "unauthorized");
+  if (req.method !== "POST") return sendAuthError(res, 405, "method_not_allowed", { allow: "POST" });
+  if (!connected || shuttingDown) return sendAuthError(res, 503, "session_unavailable");
+
+  let draft: string;
+  try {
+    const payload = await readJsonBody(req, 32_768);
+    if (typeof payload?.draft !== "string") return sendAuthError(res, 400, "invalid_draft");
+    draft = payload.draft.trim();
+    if (!draft || draft.length > 4096) return sendAuthError(res, 400, "invalid_draft");
+  } catch {
+    return sendAuthError(res, 400, "invalid_draft");
+  }
+  try {
+    const text = await telegramReview.review(draft);
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(JSON.stringify({ text }));
+  } catch (error) {
+    if (error instanceof TelegramReviewError) return sendAuthError(res, error.status, error.message);
+    sendAuthError(res, 502, "review_failed");
+  }
+});
 
 function issueBrowserSession(req: IncomingMessage, res: ServerResponse) {
   if (!authSecret) throw new Error("Authentication is not configured");
@@ -880,6 +925,7 @@ if (process.env.CODEX_WEBUI_PREBUILT_FRONTEND === "true") {
 }
 
 startCodex();
+telegramServer?.listen(telegramPort, host);
 server.listen(port, host, () => {
   console.log(`Codex WebUI listening on http://${host}:${port}`);
   if (passwordSetupRequired()) console.warn(`[codex-webui] LAN password setup is required; the first LAN visitor will create it in ${managedPasswordPath}`);
@@ -893,6 +939,7 @@ function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   connected = false;
+  telegramReview?.disconnect();
   if (restartTimer) clearTimeout(restartTimer);
   restartTimer = null;
   clearInterval(sseKeepalive);
@@ -907,6 +954,8 @@ function shutdown() {
   terminalSessions.clear();
   terminalWss.close();
   terminateCodex();
+  telegramServer?.close();
+  telegramServer?.closeAllConnections();
   server.close(() => { httpClosed = true; maybeFinishShutdown(); });
   server.closeAllConnections?.();
   const forceExit = setTimeout(() => {

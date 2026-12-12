@@ -46,6 +46,7 @@ Codex WebUI connects directly to `codex app-server --stdio` and exposes the loca
 - Light and dark surfaces driven by shared Codex-style color tokens, including the monochrome transparent Codex Knot
 - Windowed long conversations instead of rendering thousands of turns at once
 - Responsive desktop and mobile layouts with full-screen Summary and Task Side Panel drawers on phones
+- Optional [Telegram post editor](#telegram-post-editor) that follows the project's `AGENTS.md` and keeps the review in the same WebUI conversation
 - Localhost-only by default; authenticated LAN access is opt-in
 
 ## Requirements
@@ -232,6 +233,52 @@ bun dist/server.js
 Чтобы использовать папку на Docker-хосте вместо тома, задайте `CODEX_WEBUI_DATA_HOST` с абсолютным путём. Заранее создайте эту папку и подкаталог `projects` с владельцем, который совпадает с `PUID:PGID` (по умолчанию `1000:1000`). Если у вас уже есть данные в `/opt/bu-codex-webui`, сохраните доступ к ним с помощью `CODEX_WEBUI_DATA_HOST=/opt/bu-codex-webui`.
 
 Для открытия проекта при запуске укажите его путь внутри контейнера в `CODEX_WEBUI_CWD`, например `/home/codex/projects/my-project`. Для Undo/Reapply укажите корень этого Git-репозитория в `CODEX_WEBUI_REVIEW_ROOT`.
+
+## Telegram post editor
+
+The optional `telegram-bot` Compose service reviews posts using the Codex account signed in to WebUI. It uses a fixed conversation and its project rules, so you can continue the review in the browser. The bot uses Telegram long polling; it needs no separate OpenAI API key, public webhook, or published port.
+
+### Set up
+
+1. Create a bot via `/newbot` in `@BotFather` and save its token. Add it to the target group as a regular member and leave Telegram privacy mode enabled. The token must not be in use by another poller or webhook.
+2. Find the group and user IDs. Before starting the poller, send `/start@your_bot` from your Telegram account in the group and open a terminal:
+
+   ```sh
+   read -rs BOT_TOKEN
+   curl -fsS "https://api.telegram.org/bot${BOT_TOKEN}/getUpdates"
+   unset BOT_TOKEN
+   ```
+
+   Paste the token when `read` waits for input. In the matching update, `message.chat.id` is the negative group ID and `message.from.id` is your positive user ID.
+3. Open the project folder with the editorial `AGENTS.md` in WebUI. The folder and file must be visible inside the `codex-webui` container. Start a dedicated editing conversation, send an initial message, and keep the conversation selected. To display its ID, run this in the browser developer console:
+
+   ```js
+   document.querySelector('.thread-item.active')?.dataset.id
+   ```
+
+   Codex loads the project's instructions for Telegram reviews just as it does for WebUI requests. Use `AGENTS.md` to define tone, what to flag, and the shape of the answer, such as “first list the three most important changes, then give the revised post.”
+4. Fill in the following variables in the Compose `.env` file. Use `openssl rand -hex 32` to generate the bridge token.
+
+   ```dotenv
+   TELEGRAM_BOT_TOKEN=<token from BotFather>
+   TELEGRAM_CHAT_ID=<message.chat.id>
+   TELEGRAM_USER_ID=<message.from.id>
+   CODEX_WEBUI_TELEGRAM_THREAD_ID=<active WebUI conversation ID>
+   CODEX_WEBUI_TELEGRAM_BRIDGE_TOKEN=<generated service token>
+   ```
+
+5. Start the services and check the bot's logs:
+
+   ```sh
+   docker compose --profile telegram up -d --build
+   docker compose logs -f telegram-bot
+   ```
+
+### Review a post
+
+Reply to a draft and select the private `/review` command from Telegram's command menu. Only the configured user can call it in the configured group. The bot shows “Проверяю пост…” to that user, then replaces it with the review. If Telegram doesn't include the source post, paste the draft after `/review`. Ordinary public commands are ignored. If the WebUI conversation is busy, the bot asks you to try again after the current turn.
+
+The draft and answer are saved in the selected WebUI conversation. Even if the ephemeral Telegram reply disappears, the completed review stays in WebUI.
 
 ## Testing
 
